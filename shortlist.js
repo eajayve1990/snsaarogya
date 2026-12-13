@@ -71,7 +71,7 @@
     if (!known.length) {
       var empty = el("div", { "class": "empty" });
       var p = el("p", {}, "Your shortlist is empty. ");
-      p.appendChild(el("a", { href: "shop.html" }, "Browse the shop"));
+      p.appendChild(el("a", { href: "index.html" }, "See our products"));
       p.appendChild(document.createTextNode(" and tap “Add to shortlist” on anything you like."));
       empty.appendChild(p);
       box.appendChild(empty);

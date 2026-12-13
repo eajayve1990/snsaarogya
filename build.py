@@ -144,8 +144,7 @@ def img(name, sizes, alt, cls="", eager=False):
 
 
 # ---- page shell -----------------------------------------------------------------------------------------------
-NAV = [("index.html", "Home"), ("guides.html", "Guides"), ("shop.html", "Shop"), ("our-kansa.html", "Our Bowls"),
-       ("about.html", "About"), ("shortlist.html", "Shortlist")]
+NAV = [("index.html", "Home"), ("guides.html", "Information"), ("about.html", "About"), ("shortlist.html", "Shortlist")]
 COUNT = '<span class="count" data-count hidden></span>'   # filled in by shortlist.js
 
 
@@ -194,10 +193,10 @@ def page(slug, title, description, body, active="", jsonld=None, noindex=False):
   <div class="wrap foot">
     <div>
       <a class="brand brand-foot" href="index.html"><svg viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg><span>{SITE_NAME}</span></a>
-      <p>Plain, honest guides to Kansa bell metal and traditional Indian tableware.</p>
+      <p>Snsaarogya's own products, sold on Amazon.in.</p>
     </div>
     <nav aria-label="Footer">
-      <a href="guides.html">All guides</a><a href="shop.html">Shop</a><a href="our-kansa.html">Our bowls</a>
+      <a href="index.html">Our products</a><a href="guides.html">Information</a>
       <a href="about.html">About</a><a href="disclosure.html">Affiliate disclosure &amp; privacy</a>
     </nav>
   </div>
@@ -216,7 +215,7 @@ def own_button(asin, label):
     """[[own:ASIN|LABEL]]: a button straight to one of our own products, with exactly its link from products.csv."""
     p = next((p for p in PRODUCTS if p.asin == asin), None)
     if p is None:                                   # not in products.csv: send readers to the Shop
-        return '<a class="btn btn-amazon" href="shop.html">See our bowls in the Shop</a>'
+        return '<a class="btn btn-amazon" href="index.html">See our products</a>'
     return (f'<a class="btn btn-amazon" href="{html.escape(own_link(p))}" target="_blank" '
             f'rel="{own_rel(p)}">{label} <span aria-hidden="true">&#8599;</span></a>')
 
@@ -287,7 +286,8 @@ def product_card(p, sizes, videos=(), detail=False):
     e, pid = html.escape, p["id"]
     specs = "".join(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in p["specs"])
     has_video = pid in videos
-    more = "" if detail else f' <a href="our-kansa.html#{pid}">Photos{" and video" if has_video else ""} &rarr;</a>'
+    label = "Photos and video" if has_video else "More photos" if p.has_details else "Details"
+    more = "" if detail else f' <a href="{pid}.html">{label} &rarr;</a>'
     extra = ""
     if detail and has_video:
         extra += f"""<figure class="product-video">
@@ -308,11 +308,11 @@ def product_card(p, sizes, videos=(), detail=False):
   <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo') if f"product-{pid}" in sizes
                              else f'<svg class="no-photo" viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg>'}</div>
   <div class="product-body">
-    <h3>{e(p['name'])}</h3>{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
+    {f'<h1>{e(p.name)}</h1>' if detail else f'<h3><a href="{pid}.html">{e(p.name)}</a></h3>'}{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
     {f'<dl class="specs">{specs}</dl>' if specs else ''}
     {f'<p class="uses"><strong>Use it for:</strong> {e(p.uses)}</p>' if p.uses else ''}
-    <div class="pick-actions">{add_button(p['asin'])}
-      <a class="btn btn-amazon btn-sm" href="{html.escape(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {OWN_STORE} <span aria-hidden="true">&#8599;</span></a></div>
+    <div class="pick-actions"><a class="btn btn-amazon btn-sm" href="{html.escape(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {OWN_STORE} <span aria-hidden="true">&#8599;</span></a>
+      {add_button(p['asin'])}</div>
     <p class="note">Sold by us on {OWN_STORE}; price and delivery are shown there. Small variations are natural in
     traditional metalwork.{more}</p>
   </div>
@@ -342,11 +342,12 @@ def pick_card(p, guide_titles, sizes):
 </article>"""
 
 
-def shop_pages(picks, guide_titles, sizes, videos):
-    """The Shop page (our own bowls, then the Amazon.com.au picks by category), the Shortlist page and a home teaser."""
+def home_pages(picks, guide_titles, sizes, videos):
+    """The home page (exactly the products in products.csv, then any Amazon.com.au picks) and the Shortlist page."""
     groups = {}
     for p in picks:
         groups.setdefault(p.category, []).append(p)
+    picks_section = ""
     if picks:
         jump = "".join(f'<a href="#{slugify(c)}">{html.escape(c)}</a>' for c in groups) if len(groups) > 1 else ""
         listing = (f'<nav class="jump" aria-label="Categories">{jump}</nav>' if jump else "") + "".join(
@@ -354,31 +355,25 @@ def shop_pages(picks, guide_titles, sizes, videos):
             f'<h3 class="group-title" id="h-{slugify(c)}">{html.escape(c)}</h3>'
             f'<div class="picks">{"".join(pick_card(p, guide_titles, sizes) for p in ps)}</div></section>'
             for c, ps in groups.items())
-    else:
-        listing = (f'<div class="empty"><p><strong>Our first {STORE} picks are on their way.</strong> In the meantime, '
-                   'our <a href="guides.html">guides</a> explain what to look for.</p></div>')
-    own = "".join(product_card(p, sizes, videos) for p in PRODUCTS)
-    # the Amazon.com.au picks section appears only once picks.csv has rows
-    picks_section = f"""
+        picks_section = f"""
 <section class="wrap section" id="picks">
   <div class="section-head"><h2>Our picks <span class="store-tag">on {STORE}</span></h2></div>
   <p class="section-lede">Products we chose, each with a plain reason why. Check the current price and delivery on
   {STORE}.</p>
   {listing}
-</section>""" if picks else ""
+</section>"""
     also = f", and products we picked for Australian homes on {STORE}" if picks else ""
-    shop_body = f"""
-<section class="wrap section page-head"><p class="eyebrow">Shop</p><h1>Shop our bowls{" and picks" if picks else ""}</h1>
-<p class="hero-lede">Our own bowls, sold by us on {OWN_STORE}{also}. Save what you like to your shortlist, then buy
-it on Amazon.</p>
+    home_body = f"""
+<section class="wrap section page-head"><p class="eyebrow">Sold by us on {OWN_STORE}</p>
+<h1>Shop Snsaarogya on {OWN_STORE}</h1>
+<p class="hero-lede">Our own products, with real photos and measured sizes{also}. Tap <strong>Buy on {OWN_STORE}</strong>
+to see today's price and delivery and to order on Amazon.</p>
 <p class="aff-note">There is no checkout on this site: you buy on Amazon. {DISCLOSURE}</p></section>
-<section class="wrap section" id="our-bowls">
-  <div class="section-head"><h2>Our own bowls <span class="store-tag">on {OWN_STORE}</span></h2>
-  <a href="our-kansa.html">All photos and videos &rarr;</a></div>
-  <div class="products">{own}</div>
+<section class="wrap section" id="products" aria-label="Our products">
+  <div class="products">{"".join(product_card(p, sizes, videos) for p in PRODUCTS)}</div>
 </section>{picks_section}"""
 
-    data = {p["asin"]: {"name": p["name"], "category": "Our own bowls", "link": own_link(p), "store": OWN_STORE}
+    data = {p["asin"]: {"name": p["name"], "category": "Our own products", "link": own_link(p), "store": OWN_STORE}
             for p in PRODUCTS}
     data.update({p.asin: {"name": p.name, "category": p.category, "link": p.link, "store": STORE} for p in picks})
     shortlist_body = f"""
@@ -390,20 +385,12 @@ there.</p>
 <section class="wrap section">
   <div id="shortlist" class="shortlist" aria-live="polite">
     <noscript><p>Your shortlist needs JavaScript. You can still open every product from our
-    <a href="shop.html">shop page</a>.</p></noscript>
+    <a href="index.html">home page</a>.</p></noscript>
   </div>
   <p class="note">Your shortlist is saved only in this browser. It isn't sent to us, to Amazon or to anyone else.</p>
 </section>
 <script type="application/json" id="picks-data">{json.dumps(data).replace("</", "<\\/")}</script>"""
-
-    teaser = ""
-    if picks:
-        teaser = f"""
-<section class="wrap section">
-  <div class="section-head"><h2>Our picks on {STORE}</h2><a href="shop.html#picks">All picks &rarr;</a></div>
-  <div class="picks">{''.join(pick_card(p, guide_titles, sizes) for p in picks[:3])}</div>
-</section>"""
-    return shop_body, shortlist_body, teaser
+    return home_body, shortlist_body
 
 
 def main():
@@ -424,8 +411,8 @@ def main():
         if p.photo:
             sizes[f"pick-{p.asin}"] = save_webp(Image.open(p.photo).convert("RGB"), f"pick-{p.asin}", 640, 80)
     videos = build_videos()
-    shop_body, shortlist_body, teaser = shop_pages(picks, guide_titles, sizes, videos)
-    picks_note = (f'<p>Our <a href="shop.html#picks">{STORE} picks</a> are products we chose ourselves. Amazon '
+    home_body, shortlist_body = home_pages(picks, guide_titles, sizes, videos)
+    picks_note = (f'<p>Our <a href="index.html#picks">{STORE} picks</a> are products we chose ourselves. Amazon '
                   f"doesn't choose or endorse them. We don't sell them: when you buy one, you buy it from {STORE} or a "
                   "seller there, on Amazon's terms.</p>") if picks else ""
     (OUT / ".nojekyll").write_text("")
@@ -434,26 +421,17 @@ def main():
     cards = "".join(guide_card(g, sizes) for g in GUIDES)
     org = {"@context": "https://schema.org", "@type": "Organization", "name": SITE_NAME, "url": BASE_URL,
            "logo": BASE_URL + "favicon.svg"}
-    pages["index"] = page("index", "Snsaarogya: Kansa Bell Metal, Explained Simply",
-        "Plain, honest guides to Kansa bell metal: what it is, how to clean it, how to spot the real thing and how "
-        "to choose Kansa gifts, from the team behind Snsaarogya Kansa bowls.", f"""
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div>
-      <p class="eyebrow">Plain guides to Kansa bell metal</p>
-      <h1>Traditional Kansa, explained simply.</h1>
-      <p class="hero-lede">What Kansa is, how to care for it, how to spot the real thing and how to choose it as a
-      gift, from the team behind Snsaarogya handmade Kansa bowls.</p>
-      <p class="actions"><a class="btn" href="guides.html">Read the guides</a>
-      <a class="btn btn-ghost" href="shop.html">Shop our bowls</a></p>
-    </div>
-    <div class="hero-img">{img('hero', sizes, 'Snsaarogya Kansa bowl and Kansa pedestal bowl, real photos', eager=True)}</div>
-  </div>
-</section>
-<section class="wrap section">
-  <div class="section-head"><h2>Start here</h2><a href="guides.html">All guides &rarr;</a></div>
-  <div class="cards">{cards}</div>
-</section>
+    names = [p.name for p in PRODUCTS]
+    pages["index"] = page("index", f"Snsaarogya: Our Products on {OWN_STORE}",
+        (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0])
+        + f": sold by us on {OWN_STORE}, with real photos and measured sizes.", home_body, "Home", org)
+
+    pages["guides"] = page("guides", "Information: Kansa Guides", "Background on Kansa bell metal: what it is, care, "
+        "comparisons with brass, copper and steel, spotting genuine Kansa and gift ideas.", f"""
+<section class="wrap section page-head"><p class="eyebrow">Information</p><h1>About Kansa</h1>
+<p class="hero-lede">Short, practical guides for owners of Kansa tableware. To buy, see
+<a href="index.html">our products</a>.</p></section>
+<section class="wrap section"><div class="cards">{cards}</div></section>
 <section class="band">
   <div class="wrap section">
     <h2>Kansa at a glance</h2>
@@ -464,25 +442,7 @@ def main():
       <div><span class="fact-k">Over time</span><p>Darkens naturally; a quick polish brings back the shine.</p></div>
     </div>
   </div>
-</section>
-<section class="wrap section">
-  <div class="section-head"><h2>Our bowls</h2><a href="our-kansa.html">Photos and videos &rarr;</a></div>
-  <div class="products">{''.join(product_card(p, sizes, videos) for p in PRODUCTS)}</div>
-</section>{teaser}
-<section class="wrap section promise">
-  <h2>Our promise</h2>
-  <div class="facts">
-    <div><span class="fact-k">Measured</span><p>Every bowl is listed with its real, measured size and weight.</p></div>
-    <div><span class="fact-k">Honest</span><p>No exaggerated claims: just what the metal is and how to use it.</p></div>
-    <div><span class="fact-k">Practical</span><p>Plain care advice that keeps Kansa looking good for years.</p></div>
-  </div>
-</section>""", "Home", org)
-
-    pages["guides"] = page("guides", "Kansa Guides", "All Snsaarogya guides to Kansa bell metal: what it is, care, "
-        "comparisons with brass, copper and steel, spotting genuine Kansa and gift ideas.", f"""
-<section class="wrap section page-head"><p class="eyebrow">Guides</p><h1>Everything about Kansa</h1>
-<p class="hero-lede">Short, practical guides written for buyers and owners of Kansa tableware.</p></section>
-<section class="wrap section"><div class="cards">{cards}</div></section>""", "Guides")
+</section>""", "Information")
 
     for i, g in enumerate(GUIDES):
         others = [o for o in GUIDES if o["slug"] != g["slug"]][:3]
@@ -493,7 +453,7 @@ def main():
         pages[g["slug"]] = page(g["slug"], g["title"], g["description"], f"""
 <article class="article">
   <div class="wrap narrow">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="guides.html">Guides</a></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> / <a href="guides.html">Information</a></nav>
     <h1>{g['title']}</h1>
     <p class="meta">{mins} min read &middot; Updated {UPDATED}</p>
     <p class="aff-note">This page contains links to Amazon. {DISCLOSURE}</p>
@@ -502,21 +462,19 @@ def main():
   </div>
 </article>
 <section class="wrap section"><div class="section-head"><h2>Keep reading</h2></div>
-<div class="cards">{''.join(guide_card(o, sizes) for o in others)}</div></section>""", "Guides", art)
+<div class="cards">{''.join(guide_card(o, sizes) for o in others)}</div></section>""", "Information", art)
 
-    pages["our-kansa"] = page("our-kansa", "Our Bowls: Photos and Videos", "Snsaarogya bowls with photos, videos "
-        "and measured sizes: a 12.5 cm Kansa bowl, a 9 cm Kansa pedestal bowl and an 11.5 cm Ashtadhatu bowl.", f"""
-<section class="wrap section page-head"><p class="eyebrow">Our bowls</p><h1>Our bowls, measured and weighed</h1>
-<p class="hero-lede">Two Kansa (bell metal) bowls and an Ashtadhatu pedestal bowl, each with a short video, every
-listing photo and its real size and weight. Tap a photo to see it full size. For care tips, see our
-<a href="kansa-care.html">care guide</a>.</p>
-<p class="aff-note">We sell these bowls ourselves on {OWN_STORE}. {DISCLOSURE}</p></section>
-<section class="wrap section"><div class="products products-detail">{''.join(product_card(p, sizes, videos, True) for p in PRODUCTS)}</div></section>""",
-        "Our Bowls")
+    taken = set(pages) | {g["slug"] for g in GUIDES} | {"about", "disclosure", "shortlist", "404"}
+    for p in PRODUCTS:                                    # one page per row of products.csv, nothing else
+        if p.id in taken:
+            raise SystemExit(f"product id {p.id!r} clashes with another page name")
+        pages[p.id] = page(p.id, p.name, (p.tagline + ". " if p.tagline else "") + f"Sold by us on {OWN_STORE}.", f"""
+<section class="wrap section">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> / {html.escape(p.name)}</nav>
+  <p class="aff-note">We sell this ourselves on {OWN_STORE}. {DISCLOSURE}</p>
+  <div class="products products-detail">{product_card(p, sizes, videos, True)}</div>
+</section>""", "Home")
 
-    pages["shop"] = page("shop", "Shop", f"Snsaarogya's own Kansa and Ashtadhatu bowls on {OWN_STORE}"
-        + (f", and products we picked on {STORE}" if picks else "") + ". Save them to your shortlist, then buy on Amazon.",
-        shop_body, "Shop")
     pages["shortlist"] = page("shortlist", "Your Shortlist", "The products you saved from Snsaarogya. Open each one "
         "on Amazon to buy it.", shortlist_body, "Shortlist", noindex=True)
 
@@ -536,7 +494,7 @@ photos, and many people are unsure how to care for it. We started this site to a
 <h2>How we earn</h2>
 <p>We sell our own Kansa bowls on Amazon, and some links on this site are Amazon affiliate links. Read our
 <a href="disclosure.html">affiliate disclosure and privacy note</a> for details.</p>
-<p><a class="btn" href="guides.html">Read the guides</a></p>
+<p><a class="btn" href="index.html">See our products</a></p>
 </div></article>""", "About")
 
     pages["disclosure"] = page("disclosure", "Affiliate Disclosure and Privacy", "How Snsaarogya earns from links "
@@ -568,8 +526,8 @@ privacy statement.</li>
 
     pages["404"] = page("404", "Page not found", "This page could not be found.", """
 <section class="wrap section page-head"><h1>Page not found</h1>
-<p class="hero-lede">That page doesn't exist. Try the <a href="guides.html">guides</a> or go back
-<a href="index.html">home</a>.</p></section>""")
+<p class="hero-lede">That page doesn't exist. See <a href="index.html">our products</a> or the
+<a href="guides.html">information</a> pages.</p></section>""")
 
     for slug, text in pages.items():
         (OUT / f"{slug}.html").write_text(text, encoding="utf-8")
@@ -586,6 +544,7 @@ privacy statement.</li>
     findings = claims.scan(texts)
     assert not findings, findings
     coupling_audit([p.affiliate_link for p in PRODUCTS] + [k.link for k in picks])
+    internal_links_audit()
     for p in PRODUCTS:
         if not p.has_details:
             print(f"NOTE: {p.name} is new: it shows its name and Buy button only. Ask Claude to add its photos "
@@ -607,6 +566,17 @@ def coupling_audit(allowed):
                 bad.append(f"{f.name}: {url}")
     if bad:
         raise SystemExit("Amazon links that are not in products.csv:\n" + "\n".join(bad))
+
+
+def internal_links_audit():
+    """Every link to another page of this site must lead to a file that was built."""
+    bad = []
+    for f in sorted(OUT.glob("*.html")):
+        for href in re.findall(r'(?:href|src)="([^"#:]+)(?:#[^"]*)?"', f.read_text(encoding="utf-8")):
+            if not (OUT / href).exists():
+                bad.append(f"{f.name}: {href}")
+    if bad:
+        raise SystemExit("links to pages that don't exist:\n" + "\n".join(sorted(set(bad))))
 
 
 if __name__ == "__main__":

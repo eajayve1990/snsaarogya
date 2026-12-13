@@ -38,7 +38,7 @@ def test_guide_buttons_only_use_csv_links(build):
 
 
 def test_guide_button_for_a_product_not_in_the_csv_goes_to_the_shop(build):
-    assert 'href="shop.html"' in build.expand_shop("[[own:B0NOTTHERE|See it]]")
+    assert 'href="index.html"' in build.expand_shop("[[own:B0NOTTHERE|See it]]")
 
 
 def test_unknown_marker_stops_the_build(build):
@@ -56,3 +56,12 @@ def test_audit_refuses_any_amazon_link_not_in_the_csv(build, tmp_path, monkeypat
     with pytest.raises(SystemExit) as e:
         build.coupling_audit([good])
     assert "b.html: https://www.amazon.in/s?k=x" in str(e.value) and "link.amazon/B01sWTxUZ" in str(e.value)
+
+
+def test_home_page_is_exactly_the_csv_products_and_nothing_else(build):
+    home, _ = build.home_pages([], {}, {}, ())
+    assert home.count('<article class="product"') == len(build.PRODUCTS)
+    for p in build.PRODUCTS:
+        assert f'href="{p.id}.html"' in home           # each product has its own page
+    assert 'class="cards"' not in home and "guides.html" not in home   # no guides on the home page
+    assert [n for n, _ in build.NAV] == ["index.html", "guides.html", "about.html", "shortlist.html"]

@@ -218,7 +218,7 @@ other metals present, including lead. For a large set or an heirloom-value purch
 seller for a recent test report.</p>
 
 <h2>About our bowls</h2>
-<p>Every <a href="our-kansa.html">Snsaarogya bowl</a> is listed with its material, its measured size and its weight, so
+<p>Every <a href="index.html">Snsaarogya bowl</a> is listed with its material, its measured size and its weight, so
 you can compare like for like before you buy.</p>
 """,
     },
@@ -268,7 +268,7 @@ dull. No dishwasher, no microwave, no steel wool. Serve sour foods, don't store 
 </div>
 
 <h2>Our bowls as gifts</h2>
-<p>Our <a href="our-kansa.html">wide Kansa bowl and Kansa pedestal bowl</a> are both popular sizes for Diwali,
+<p>Our <a href="index.html">wide Kansa bowl and Kansa pedestal bowl</a> are both popular sizes for Diwali,
 housewarming and puja gifts.</p>
 """,
     },
