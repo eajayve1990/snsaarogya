@@ -1,4 +1,5 @@
-"""products.csv: two columns from the owner (name, affiliate_link), strictly tied to the Buy buttons."""
+"""products.csv: two columns from the owner (name, affiliate_link), strictly tied to the Buy buttons, for Amazon.in
+and Amazon.com.au."""
 import json
 import sys
 from pathlib import Path
@@ -17,7 +18,9 @@ TARGETS = {   # where each short link points (what Amazon's redirect says)
     PEDESTAL_SHORT: "https://www.amazon.in/dp/B0HVCMZV5Y?&linkCode=sl2&tag=snsaarogya-21&linkId=8eae&ref_=as_li_ss_tl",
     "https://amzn.to/othertag": "https://www.amazon.in/dp/B0HVCMZV5Y?tag=someoneelse-21",
     "https://amzn.to/notag": "https://www.amazon.in/dp/B0HVCMZV5Y",
-    "https://amzn.to/au": "https://www.amazon.com.au/dp/B0HVCMZV5Y?tag=snsaarogya-22",
+    "https://amzn.to/au": "https://www.amazon.com.au/dp/B0AUAUAU01?tag=snsaarogya-22",
+    "https://amzn.to/au-in-tag": "https://www.amazon.com.au/dp/B0AUAUAU01?tag=snsaarogya-21",
+    "https://amzn.to/us": "https://www.amazon.com/dp/B0AUAUAU01?tag=snsaarogya-20",
     "https://amzn.to/search": "https://www.amazon.in/s?k=kansa&tag=snsaarogya-21",
     "https://amzn.to/newthing": "https://www.amazon.in/dp/B0NEWNEW01?tag=snsaarogya-21",
 }
@@ -57,7 +60,25 @@ def test_short_links_are_checked_once_and_remembered(tmp_path):
 
 def test_new_product_needs_only_name_and_link(tmp_path):
     (p,) = go(tmp_path, ("Snsaarogya Brass Diya", "https://amzn.to/newthing"))
-    assert (p.asin, p.id, p.has_details, p.tagline, p.specs) == ("B0NEWNEW01", "b0newnew01", False, "", [])
+    assert (p.asin, p.id, p.has_details, p.tagline, p.specs) == ("B0NEWNEW01", "snsaarogya-brass-diya", False, "", [])
+    assert (p.store.code, p.own, p.key) == ("in", False, "in:B0NEWNEW01")
+
+
+def test_the_store_and_country_come_from_where_the_link_opens(tmp_path):
+    au_full = "https://www.amazon.com.au/dp/B0AUAUAU02/?tag=snsaarogya-22&linkCode=ll1"
+    ps = go(tmp_path, ("Snsaarogya Kansa Bowl", KANSA_FULL), ("Air fryer, 5 litre", "https://amzn.to/au"),
+            ("Chef's knife", au_full))
+    assert [(p.store.code, p.store.name, p.asin, p.own) for p in ps] == [
+        ("in", "Amazon.in", "B0HVCF3W8T", True), ("au", "Amazon.com.au", "B0AUAUAU01", False),
+        ("au", "Amazon.com.au", "B0AUAUAU02", False)]
+    assert [p.affiliate_link for p in ps] == [KANSA_FULL, "https://amzn.to/au", au_full]
+    assert [p.id for p in ps] == ["kansa-bowl", "air-fryer-5-litre", "chef-s-knife"]
+
+
+def test_the_same_product_may_be_listed_in_two_countries(tmp_path):
+    ps = go(tmp_path, ("Air fryer", "https://www.amazon.in/dp/B0AUAUAU01?tag=snsaarogya-21"),
+            ("Air fryer", "https://amzn.to/au"))
+    assert [p.key for p in ps] == ["in:B0AUAUAU01", "au:B0AUAUAU01"]
 
 
 def test_extra_columns_are_ignored_and_excel_encoding_is_read(tmp_path):
@@ -72,7 +93,10 @@ def test_extra_columns_are_ignored_and_excel_encoding_is_read(tmp_path):
     ("Kansa Bowl", "https://amzlinks.in/B01sWTxUZ", "send phone visitors into the Amazon app"),
     ("Kansa Pedestal Bowl", "https://amzn.to/othertag", "carries tag someoneelse-21"),
     ("Kansa Pedestal Bowl", "https://amzn.to/notag", "carries no tag"),
-    ("Kansa Pedestal Bowl", "https://amzn.to/au", "not Amazon.in"),
+    ("Air fryer", "https://amzn.to/au-in-tag", "snsaarogya-21 is your Amazon.in tag"),
+    ("Air fryer", "https://www.amazon.in/dp/B0AUAUAU01?tag=snsaarogya-22", "snsaarogya-22 is your Amazon.com.au tag"),
+    ("Air fryer", "https://amzn.to/us", "not Amazon.in or Amazon.com.au"),
+    ("Air fryer", "https://www.amazon.com/dp/B0AUAUAU01?tag=snsaarogya-20", "not www.amazon.com"),
     ("Kansa Pedestal Bowl", "https://amzn.to/search", "doesn't open a product page"),
     ("Kansa Bowl", "https://www.amazon.in/dp/B0HVCF3W8T", "carries no tag"),
     ("Kansa Bowl", "https://bit.ly/abc", "not bit.ly"),

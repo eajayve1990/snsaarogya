@@ -1,4 +1,4 @@
-"""Watch products.csv (and picks.csv). When the owner saves a change: rebuild the site, run the tests, publish it.
+"""Watch products.csv. When the owner saves a change: rebuild the site, run the tests, publish it.
 
 Runs in the background, started at logon by the Windows scheduled task "Snsaarogya site auto-update"
 (install_autoupdate.ps1). It publishes only when build and tests pass. Each result goes to UPDATE-STATUS.txt next to
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-WATCHED = [HERE / "products.csv", HERE / "picks.csv"]
+WATCHED = [HERE / "products.csv"]
 STATE, STATUS, LOG, LOCK = (HERE / n for n in (".autoupdate-state", "UPDATE-STATUS.txt", "autoupdate.log",
                                                ".autoupdate.lock"))
 PY = Path(sys.executable).with_name("python.exe")        # console python for the steps, even when we run as pythonw
@@ -88,7 +88,7 @@ def main():
                 stamp = f"{datetime.datetime.now():%d %b %Y %H:%M}"
                 STATUS.write_text(f"{'OK' if ok else 'PROBLEM'}  {stamp}\n{msg}\n", encoding="utf-8")
                 notify("Website updated" if ok else "Website NOT updated", msg if not ok else
-                       "Your changes are live at eajayve1990.github.io/snsaarogya" + (" (see UPDATE-STATUS.txt)" if "\n" in msg else ""))
+                       "Your changes are live on the website" + (" (see UPDATE-STATUS.txt)" if "\n" in msg else ""))
                 done = fp
                 STATE.write_text(fp)
         except OSError as e:                             # file open in Excel mid-save, disk hiccup: try again shortly

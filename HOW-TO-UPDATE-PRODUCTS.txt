@@ -1,9 +1,16 @@
-HOW TO UPDATE YOUR PRODUCTS ON THE WEBSITE
+HOW TO UPDATE YOUR PRODUCTS ON THE WEBSITE (snsaarogya.com)
 
-products.csv has two columns only:
-  name            the product name as it should appear on the site
-  affiliate_link  your Amazon.in link for it, from SiteStripe: the "Short link" (amzn.to/...) or the "Full link"
-                  (https://www.amazon.in/dp/...&tag=snsaarogya-21...)
+products.csv has two columns only, for every country:
+  name            a short product name in your own words, e.g. "Air fryer, 5 litre" (not Amazon's long title)
+  affiliate_link  your link from the SiteStripe bar at the top of the Amazon product page: the "Short link"
+                  (amzn.to/...) or the "Full link".
+                    Amazon.in product      -> sign in to Amazon.in Associates first: the link carries snsaarogya-21
+                    Amazon.com.au product  -> sign in to Amazon.com.au Associates first: the link carries snsaarogya-22
+
+The country is worked out from the link:
+  an Amazon.in link goes on the India pages      (snsaarogya.com/in/)
+  an Amazon.com.au link goes on the Australia pages (snsaarogya.com/au/)
+The order of the rows is the order on the site, so put your best products first in each country.
 
 1. Open products.csv in Excel, change or add a row, save, and close Excel.
    If Excel asks about the format, choose "Keep Current Format".
@@ -13,20 +20,25 @@ products.csv has two columns only:
    UPDATE-STATUS.txt in this folder always shows the last result.
 
 WHAT THE SITE GUARANTEES
-  - Every "Buy on Amazon.in" button for a product is exactly the link in your file: nothing added or changed.
-  - The site contains no other Amazon links. The build refuses to publish if it finds one.
-  - Each link is checked before publishing: it must open an Amazon.in product page carrying your tag snsaarogya-21.
-    (An amzn.to link is checked once, the first time it appears.)
-  - The name must fit the product the link opens. A swapped name and link is refused.
+  - Every "Buy on Amazon" button is exactly the link in your file: nothing added or changed.
+  - The site contains no other Amazon links, and the India pages contain no Australian links (and the other way
+    round). The build refuses to publish if it finds one.
+  - Each link is checked before publishing: it must open a product page on Amazon.in carrying snsaarogya-21, or on
+    Amazon.com.au carrying snsaarogya-22. (A short link is checked once, the first time it appears.)
+  - For your own bowls, the name must fit the product the link opens. A swapped name and link is refused.
 
 LINKS THAT ARE REFUSED, AND WHY
   link.amazon/... and amzlinks.in/...  On phones these push visitors into the Amazon app, which can open the wrong
                                        country's store. Use SiteStripe's Short link or Full link instead.
-  Links without your tag, with someone else's tag, to another country's Amazon, or to a search page.
+  An Amazon.com.au link carrying snsaarogya-21 (or Amazon.in with -22): you were signed in to the other country's
+  Associates account when you copied it. Copy it again from the right one.
+  Links without your tag, with someone else's tag, to another country's Amazon (amazon.com, .co.uk ...), or to a
+  search page.
   Names with prices, ratings, review counts or deal words (Amazon's rules).
 
 NEW PRODUCTS
-  Add just the name and link. The product appears with its name and Buy button. Ask Claude to add its photos,
-  description and sizes; Claude keeps those in content.py. This file is only for products you sell yourself.
+  Add just the name and link. The product appears with its name and Buy button. Ask Claude to add a short
+  description; Claude keeps those in content.py. Product photos: only your own photos can be used for now. Amazon's
+  photos need the Creators API, which opens after 10 sales in 30 days.
 
 To hide a product, delete its row.

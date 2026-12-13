@@ -1,16 +1,20 @@
-"""products.csv: the owner's own products on Amazon.in. The owner fills two columns only: name, affiliate_link.
+"""products.csv: the owner's products on Amazon.in and Amazon.com.au. The owner fills two columns only: name, affiliate_link.
 
 Everything else is worked out here, and the button is tied to exactly what the owner typed:
-- Each link is checked. An amzn.to short link is opened one redirect deep (the answer is kept in link-check.json, so
-  each link is checked once); a full www.amazon.in link is read directly. It must end on an Amazon.in product page
-  carrying the owner's tag, otherwise the row is refused.
-- link.amazon / amzlinks.in links are refused. On phones they hand the visitor to the Amazon app (on Android through an
-  intent:// URL), which can land in the wrong store when the app is set to another country. SiteStripe's
-  "Short link" (amzn.to) or "Full link" go straight to the product page.
+- Each link is checked. A short link (amzn.to, amzn.asia) is opened one redirect deep (the answer is kept in
+  link-check.json, so each link is checked once); a full link is read directly. It must end on a product page of
+  Amazon.in or Amazon.com.au carrying the owner's tag for THAT store (snsaarogya-21 / snsaarogya-22), otherwise the
+  row is refused.
+- The store decides the country: an Amazon.in product goes on the India pages (/in/), an Amazon.com.au product on the
+  Australia pages (/au/). A shopper can only buy from their own country's Amazon store.
+- link.amazon / amzlinks.in / a.co links are refused. On phones they hand the visitor to the Amazon app (on Android
+  through an intent:// URL), which can land in the wrong store. SiteStripe's "Short link" or "Full link" go straight
+  to the product page.
 - The product code (ASIN) comes from where the link ends. Descriptions, sizes, photos and video come from
   content.DETAILS[asin], which Claude maintains. A new product shows its name and Buy button until details are added.
 - The name must fit the product the link opens (content.DETAILS name words), so a swapped name and link is refused.
-- The Buy button uses the link exactly as typed. build.py refuses any page with an Amazon link not in products.csv.
+- The Buy button uses the link exactly as typed. build.py refuses any page with an Amazon link not in products.csv,
+  and any country page with a link to another country's store.
 """
 import csv
 import io
@@ -22,13 +26,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from picks import FORBIDDEN
 
-STORE_HOST = "www.amazon.in"
-TAG = "snsaarogya-21"
-SHORT_HOST = "amzn.to"
+
+@dataclass(frozen=True)
+class Store:
+    code: str          # the site folder: /in/, /au/
+    host: str
+    tag: str           # the owner's Amazon Associates store ID for this marketplace
+    name: str          # shown on buttons: "Buy on Amazon.in"
+    country: str
+    lang: str
+
+
+STORES = [Store("in", "www.amazon.in", "snsaarogya-21", "Amazon.in", "India", "en-IN"),
+          Store("au", "www.amazon.com.au", "snsaarogya-22", "Amazon.com.au", "Australia", "en-AU")]
+BY_HOST = {s.host: s for s in STORES}
+SHORT_HOSTS = {"amzn.to", "amzn.asia"}
 APP_HOSTS = {"link.amazon", "amzlinks.in", "a.co"}  # app-share links: they divert phones to the Amazon app
 COLUMNS = ["name", "affiliate_link"]
+# prices, ratings and deal language: only Amazon's own data feed (Creators API) may supply these
+FORBIDDEN = re.compile(
+    r"(?:A?\$|₹|\b(?:AUD|USD|INR|Rs\.?))\s?\d"
+    r"|\d(?:\.\d)?\s*(?:/\s*5\s*)?(?:stars?|★)"
+    r"|\d+\s*%\s*off|\b(?:reviews?|ratings?)\b\s*:?\s*\d|\d[\d,]*\s+(?:reviews|ratings)\b"
+    r"|\b(?:cheapest|lowest price|best price|on sale|best\s?seller)\b|#\s?1\b", re.I)
 ASIN_PATH = re.compile(r"^/(?:[^/]+/)?(?:dp|gp/product)/([A-Z0-9]{10})(?:[/?]|$)")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
@@ -43,10 +64,16 @@ class Product:
     name: str
     affiliate_link: str                             # exactly as the owner typed it
     asin: str
+    store: Store
     tagline: str = ""
     uses: str = ""
     specs: list = field(default_factory=list)
     has_details: bool = False
+    own: bool = False                               # one of Snsaarogya's own products (we are the seller)
+
+    @property
+    def key(self):                                  # shortlist key: the same ASIN can be sold in two stores
+        return f"{self.store.code}:{self.asin}"
 
     def __getitem__(self, key):                     # build.py reads products as p["name"]
         return getattr(self, key)
@@ -87,34 +114,42 @@ class LinkCache:
 
 
 def check_link(link, cache):
-    """Return the ASIN the link opens. Refuse anything that isn't the owner's affiliate link to an Amazon.in product."""
+    """Return (ASIN, store) for the product the link opens. Refuse anything that isn't the owner's affiliate link."""
     u = urlsplit(link)
     host = u.netloc.lower()
     if u.scheme != "https" or not host:
         raise ProductError(f"affiliate_link {link!r} should start with https://")
     if host in APP_HOSTS:
         raise ProductError(f"{host} links send phone visitors into the Amazon app, which can open the wrong store. "
-                           "In Amazon.in SiteStripe, copy the 'Short link' (amzn.to/...) or 'Full link' instead")
-    if host == SHORT_HOST:
+                           "In SiteStripe, copy the 'Short link' (amzn.to/...) or 'Full link' instead")
+    if host in SHORT_HOSTS:
         if len(u.path) < 2:
-            raise ProductError(f"affiliate_link {link!r} is missing the part after amzn.to/")
+            raise ProductError(f"affiliate_link {link!r} is missing the part after {host}/")
         target = cache.target(link)
-    elif host == STORE_HOST:
+    elif host in BY_HOST:
         target = link
     else:
-        raise ProductError(f"affiliate_link must be your Amazon.in link (amzn.to/... or {STORE_HOST}/dp/...), "
-                           f"not {host}")
+        raise ProductError("affiliate_link must be your SiteStripe link (amzn.to/... or the full www.amazon.in or "
+                           f"www.amazon.com.au link), not {host}")
     t = urlsplit(target)
-    if t.netloc.lower() != STORE_HOST:
-        raise ProductError(f"{link} opens {t.netloc or target}, not Amazon.in")
+    store = BY_HOST.get(t.netloc.lower())
+    if store is None:
+        raise ProductError(f"{link} opens {t.netloc or target}, not Amazon.in or Amazon.com.au")
     m = ASIN_PATH.match(t.path)
     if not m:
         raise ProductError(f"{link} doesn't open a product page")
     tags = parse_qs(t.query).get("tag", [])
-    if tags != [TAG]:
-        raise ProductError(f"{link} isn't your affiliate link: it carries "
-                           f"{'tag ' + ', '.join(tags) if tags else 'no tag'}, not {TAG}. Copy it from SiteStripe")
-    return m.group(1)
+    if tags != [store.tag]:
+        other = next((s for s in STORES if [s.tag] == tags), None)
+        hint = (f" ({other.tag} is your {other.name} tag; for {store.name}, copy the link from SiteStripe while signed "
+                f"in to {store.name} Associates)") if other else ". Copy it from SiteStripe"
+        raise ProductError(f"{link} isn't your {store.name} affiliate link: it carries "
+                           f"{'tag ' + ', '.join(tags) if tags else 'no tag'}, not {store.tag}{hint}")
+    return m.group(1), store
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-")
 
 
 def words(text):
@@ -167,7 +202,7 @@ def load(path, details=None, cache_path=None, resolve=resolve_online):
     if any(c not in header for c in COLUMNS):
         raise ProductError(f"{path.name}: the first row must be the headings name,affiliate_link")
     cache = LinkCache(cache_path, resolve)
-    out, seen = [], {}
+    out, seen, ids = [], {}, {s.code: set() for s in STORES}
     for n, row in enumerate(rows, start=2):
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if k}
         if not (row.get("name") or row.get("affiliate_link")):
@@ -177,16 +212,20 @@ def load(path, details=None, cache_path=None, resolve=resolve_online):
             link = row.get("affiliate_link", "")
             if not link:
                 raise ProductError("affiliate_link is empty")
-            asin = check_link(link, cache)
-            if asin in seen:
-                raise ProductError(f"this link opens the same product as row {seen[asin]}")
+            asin, store = check_link(link, cache)
+            if (store.code, asin) in seen:
+                raise ProductError(f"this link opens the same product as row {seen[store.code, asin]}")
             check_name(name, asin, details)
         except ProductError as e:
             raise ProductError(f"{path.name} row {n}: {e}") from None
-        seen[asin] = n
+        seen[store.code, asin] = n
         d = details.get(asin, {})
-        out.append(Product(d.get("id") or asin.lower(), name, link, asin, d.get("tagline", ""), d.get("uses", ""),
-                           list(d.get("specs", [])), bool(d)))
+        pid = d.get("id") or slug(name) or asin.lower()
+        if pid in ids[store.code]:                  # two products with the same name in one store
+            pid = f"{pid}-{asin.lower()}"
+        ids[store.code].add(pid)
+        out.append(Product(pid, name, link, asin, store, d.get("tagline", ""), d.get("uses", ""),
+                           list(d.get("specs", [])), bool(d), bool(d.get("own"))))
     if not out:
         raise ProductError(f"{path.name} has no products")
     return out

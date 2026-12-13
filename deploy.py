@@ -1,4 +1,5 @@
-"""Publish docs/ to GitHub Pages: https://eajayve1990.github.io/snsaarogya/
+"""Publish docs/: push it to GitHub, which serves it at https://eajayve1990.github.io/snsaarogya/ and from which
+Cloudflare Pages serves https://snsaarogya.com/ (Cloudflare redeploys by itself on every push to main).
 
 Run after build.py: F:\\Development\\Projects\\Amazon-FBA\\.venv\\Scripts\\python deploy.py
 Uses the GitHub token already stored in Git Credential Manager (read in memory, never printed) and commits with the
@@ -6,6 +7,7 @@ account's no-reply email, because GitHub blocks pushes that expose a private ema
 """
 import json
 import os
+import socket
 import subprocess
 import time
 import urllib.error
@@ -15,6 +17,7 @@ from pathlib import Path
 OWNER, REPO, BRANCH = "eajayve1990", "snsaarogya", "main"
 HERE = Path(__file__).parent
 SITE = f"https://{OWNER}.github.io/{REPO}/"
+DOMAIN = "https://snsaarogya.com/"
 ENV = {**os.environ, "GCM_INTERACTIVE": "never", "GIT_TERMINAL_PROMPT": "0"}
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
@@ -52,8 +55,6 @@ def main():
     if "QA_EAGER" in (HERE / "docs" / "index.html").read_text(encoding="utf-8") or \
             'decoding="sync"' in (HERE / "docs" / "index.html").read_text(encoding="utf-8"):
         raise SystemExit("docs/ is a QA build; rebuild without QA_EAGER first")
-    if "SAMPLE" in (HERE / "docs" / "shortlist.html").read_text(encoding="utf-8"):
-        raise SystemExit("docs/ contains sample picks; rebuild from the real picks.csv first")
 
     if api("GET", f"/repos/{OWNER}/{REPO}")[0] != 200:
         status, _ = api("POST", "/user/repos", {"name": REPO, "private": False, "has_wiki": False,
@@ -88,24 +89,35 @@ def main():
             raise SystemExit(f"Pages build failed: {b.get('error')}")
         time.sleep(5)
 
-    pages = [p.name for p in (HERE / "docs").glob("*.html") if p.name != "404.html"]
-    for _ in range(24):                                   # CDN can lag the build by a minute or two
+    docs = HERE / "docs"
+    pages = {p.relative_to(docs).as_posix(): p.read_text(encoding="utf-8")
+             for p in docs.rglob("*.html") if p.name != "404.html"}
+    sites = [SITE] + ([DOMAIN] if serves(DOMAIN) else [])   # the domain counts once Cloudflare Pages answers for it
+    for _ in range(30):                                   # the CDNs can lag the push by a minute or two
         bad = []
-        for name in pages:
-            url = SITE + ("" if name == "index.html" else name)
-            try:
-                with urllib.request.urlopen(url + f"?v={int(time.time())}", timeout=30) as r:
-                    body = r.read().decode("utf-8")
-                    if r.status != 200 or "As an Amazon Associate I earn from qualifying purchases." not in body:
-                        bad.append(name)
-            except urllib.error.URLError:
-                bad.append(name)
+        for site in sites:
+            for name, built in pages.items():
+                try:
+                    with urllib.request.urlopen(site + name + f"?v={int(time.time())}", timeout=30) as r:
+                        if r.status != 200 or r.read().decode("utf-8") != built:     # exactly this build
+                            bad.append(site + name)
+                except urllib.error.URLError:
+                    bad.append(site + name)
         if not bad:
             break
         time.sleep(10)
     if bad:
-        raise SystemExit(f"not live yet: {bad}")
-    print(f"verified {len(pages)} pages live at {SITE}")
+        raise SystemExit(f"not live yet: {bad[:5]}")
+    print(f"verified {len(pages)} pages live at {' and '.join(sites)}")
+
+
+def serves(site):
+    """True once the domain's DNS answers (i.e. once it's connected to Cloudflare Pages)."""
+    try:
+        socket.getaddrinfo(site.split("/")[2], 443)
+        return True
+    except socket.gaierror:
+        return False
 
 
 if __name__ == "__main__":

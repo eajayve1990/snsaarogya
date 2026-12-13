@@ -1,15 +1,16 @@
-/* Snsaarogya shortlist: products a visitor saves from the Picks page, kept only in this browser's localStorage.
-   Every link to Amazon is a plain link the visitor clicks: no redirects, pop-ups or automatic opening. */
+/* Snsaarogya shortlist: products a visitor saves, kept only in this browser's localStorage as "in:ASIN" / "au:ASIN"
+   (the same ASIN can be sold in two countries' stores). Every link to Amazon is a plain link the visitor clicks:
+   no redirects, pop-ups or automatic opening. Also puts the visitor's own country first on the home page. */
 (function () {
   "use strict";
   var KEY = "snsaarogya-shortlist-v1";
-  var ASIN = /^[A-Z0-9]{10}$/;
+  var ITEM = /^[a-z]{2}:[A-Z0-9]{10}$/;
   var STORE = "Amazon.com.au";
 
   function read() {
     try {
       var v = JSON.parse(localStorage.getItem(KEY) || "[]");
-      return Array.isArray(v) ? v.filter(function (a) { return typeof a === "string" && ASIN.test(a); }) : [];
+      return Array.isArray(v) ? v.filter(function (a) { return typeof a === "string" && ITEM.test(a); }) : [];
     } catch (e) { return []; }
   }
 
@@ -125,7 +126,21 @@
     }
   });
 
+  // The home page lists every country; show the visitor's own first. Only the browser's time zone is read, on this
+  // device: nothing is sent anywhere, and every country stays one tap away.
+  function localFirst() {
+    var tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return; }
+    var code = /^Australia\//.test(tz) ? "au" : /^Asia\/(Kolkata|Calcutta)$/.test(tz) ? "in" : "";
+    if (!code) return;
+    document.querySelectorAll("[data-countries]").forEach(function (box) {
+      var mine = box.querySelector(':scope > [data-country="' + code + '"]');
+      if (mine && mine !== box.firstElementChild) box.insertBefore(mine, box.firstElementChild);
+    });
+  }
+
+  function start() { localFirst(); refresh(); }
   window.addEventListener("storage", function (ev) { if (ev.key === KEY) refresh(); });   // other open tabs
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refresh);
-  else refresh();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
 })();

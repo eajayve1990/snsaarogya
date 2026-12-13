@@ -1,11 +1,11 @@
-"""Build the Snsaarogya guide site into docs/ (served by GitHub Pages).
+"""Build the Snsaarogya site into docs/: a home page by country, then one folder per country (in/, au/).
 
 Run: F:\\Development\\Projects\\Amazon-FBA\\.venv\\Scripts\\python build.py
-Our products: the owner edits products.csv (see products.py). autoupdate.py, running in the background, rebuilds,
-tests and publishes the site each time it is saved.
-Picks: add amazon.com.au products to picks.csv (see picks.py), rebuild, then run deploy.py.
+Products: the owner edits products.csv, two columns (see products.py). Amazon.in links go on the India pages,
+Amazon.com.au links on the Australia pages. autoupdate.py, running in the background, rebuilds, tests and publishes
+the site each time it is saved.
 Videos: made in snsaarogya-affiliate with  amae.py run <product id> --platform website ; build.py copies the newest.
-Preview without touching docs/: set SITE_OUT (an output folder) and PICKS_CSV (a test CSV) in the environment.
+Preview without touching docs/: set SITE_OUT (an output folder) and PRODUCTS_CSV (a test CSV) in the environment.
 """
 import html
 import json
@@ -18,30 +18,28 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 from content import DETAILS, GALLERY_CAPTIONS, GUIDES, UPDATED
-from products import ProductError, load as load_products
-from picks import STORE_HOST, PickError, load as load_picks
+from products import STORES, ProductError, load as load_products
 
 # ---- settings -------------------------------------------------------------------------------------------------
 SITE_NAME = "Snsaarogya"
-BASE_URL = "https://eajayve1990.github.io/snsaarogya/"
-                                  # snsaarogya-22 is the amazon.com.au one (picks.csv only).
+BASE_URL = "https://snsaarogya.com/"     # the owner's domain (Cloudflare Registrar), served by Cloudflare Pages
+HOST = "Cloudflare Pages"
+HOST_NOTE = ("Cloudflare may log visitors' IP addresses to run and protect the site, as described in Cloudflare's "
+             "privacy policy.")
 QA_EAGER = bool(os.environ.get("QA_EAGER"))   # screenshots only: headless capture does not scroll lazy images in
 DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 
 HERE = Path(__file__).parent
 OUT = Path(os.environ.get("SITE_OUT") or HERE / "docs")
-PICKS_CSV = Path(os.environ.get("PICKS_CSV") or HERE / "picks.csv")
 PRODUCTS_CSV = Path(os.environ.get("PRODUCTS_CSV") or HERE / "products.csv")   # the owner edits this in Excel
 try:
     PRODUCTS = load_products(PRODUCTS_CSV, DETAILS, HERE / "link-check.json")
 except ProductError as err:
     raise SystemExit(f"products.csv problem: {err}") from None
-STORE = "Amazon.com.au"
 FBA = Path(r"F:\Development\Projects\Amazon-FBA")
 SRC = FBA / "data" / "listing_images"
 BIG, PED = SRC / "Big_Bowl_Kansa", SRC / "Pedestal_Bowl_Kansa"
 VIDEOS = Path(r"F:\Development\Projects\snsaarogya-affiliate\storage\campaigns")   # amae.py run <id> --platform website
-OWN_STORE = "Amazon.in"
 
 LOTUS = ('<path d="M24 37c-5-4-7.5-9-7.5-14S19 13 24 8.5c5 4.5 7.5 9.5 7.5 14.5S29 33 24 37z"/>'
          '<path d="M24 37c-7 0-13-3.5-16.5-10.5 4.5-1.5 9-.5 12.5 2"/>'
@@ -107,7 +105,7 @@ def build_images():
     og.save(OUT / "img" / "og.jpg", quality=86)
     for p in PRODUCTS:                                    # card photo, real photo and listing-image gallery
         media = DETAILS.get(p.asin, {})
-        if "photos" not in media:                        # a new product: no photos until Claude adds its details
+        if not p.own or "photos" not in media:                        # a new product: no photos until Claude adds its details
             continue
         out_dir, src_dir = (SRC / d for d in media["photos"])
         sizes[f"product-{p['id']}"] = save_webp(shadowed(Image.open(src_dir / "bowl_cutout.png").convert("RGBA")),
@@ -136,51 +134,91 @@ def build_images():
     return sizes
 
 
-def img(name, sizes, alt, cls="", eager=False):
+def img(name, sizes, alt, cls="", eager=False, root=""):
     w, h = sizes[name]
     load = 'fetchpriority="high"' if eager or QA_EAGER else 'loading="lazy"'
-    return (f'<img src="img/{name}.webp" width="{w}" height="{h}" alt="{html.escape(alt)}" {load} decoding="' + ('sync' if QA_EAGER else 'async') + '"'
+    return (f'<img src="{root}img/{name}.webp" width="{w}" height="{h}" alt="{html.escape(alt)}" {load} decoding="' + ('sync' if QA_EAGER else 'async') + '"'
             + (f' class="{cls}"' if cls else "") + ">")
 
 
 # ---- page shell -----------------------------------------------------------------------------------------------
-NAV = [("index.html", "Home"), ("guides.html", "Information"), ("about.html", "About"), ("shortlist.html", "Shortlist")]
 COUNT = '<span class="count" data-count hidden></span>'   # filled in by shortlist.js
+HOME_PREVIEW = 6                                           # products per country shown on the home page
 
 
-def page(slug, title, description, body, active="", jsonld=None, noindex=False):
-    canonical = BASE_URL + ("" if slug == "index" else f"{slug}.html")
-    full_title = title if slug == "index" else f"{title} | {SITE_NAME}"
-    nav = "".join(f'<a href="{h}"{" aria-current=\"page\"" if l == active else ""}>{l}{COUNT if l == "Shortlist" else ""}</a>'
-                  for h, l in NAV)
-    ld = f'<script type="application/ld+json">{json.dumps(jsonld)}</script>' if jsonld else ""
+def stores_used():
+    """The stores with at least one product in products.csv, in STORES order: one country page each."""
+    return [s for s in STORES if any(p.store == s for p in PRODUCTS)]
+
+
+def store_products(store):
+    return [p for p in PRODUCTS if p.store == store]
+
+
+def nav_items():
+    return ([("index.html", "Home")] + [(f"{s.code}/index.html", s.country) for s in stores_used()]
+            + [("guides.html", "Information"), ("about.html", "About"), ("shortlist.html", "Shortlist")])
+
+
+def url(path):
+    """Public address of a page: 'index' -> the site, 'in/index' -> .../in/, 'in/x' -> .../in/x.html."""
+    if path == "index":
+        return BASE_URL
+    return BASE_URL + (path[:-5] if path.endswith("/index") else path + ".html")
+
+
+def hreflang_links():
+    """The home page and the country pages are one shop in several countries: tell search engines which is which."""
+    links = [f'<link rel="alternate" hreflang="{s.lang}" href="{url(s.code + "/index")}">' for s in stores_used()]
+    return "\n".join(links + [f'<link rel="alternate" hreflang="x-default" href="{BASE_URL}">'])
+
+
+def footer_line():
+    names = " and ".join(s.name for s in stores_used())
+    if any(not p.own for p in PRODUCTS):
+        return f"Our own Kansa tableware and products we've picked, on {names}."
+    return f"Snsaarogya's own products, sold on {names}."
+
+
+def page(path, title, description, body, active="", jsonld=None, noindex=False, lang="en", alternates=False,
+         canonical=None, head=""):
+    root = BASE_URL if path == "404" else "../" * path.count("/")    # 404.html is served at any depth
+    canonical = canonical or url(path)
+    full_title = title if path == "index" else f"{title} | {SITE_NAME}"
+    nav = "".join(f'<a href="{root}{h}"{" aria-current=\"page\"" if l == active else ""}>{l}'
+                  f'{COUNT if l == "Shortlist" else ""}</a>' for h, l in nav_items())
+    extra = [head] if head else []
     if noindex:
-        ld = '<meta name="robots" content="noindex">\n' + ld
+        extra.append('<meta name="robots" content="noindex">')
+    if alternates and len(stores_used()) > 1:
+        extra.append(hreflang_links())
+    if jsonld:
+        extra.append(f'<script type="application/ld+json">{json.dumps(jsonld)}</script>')
     return f"""<!doctype html>
-<html lang="en-IN">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(full_title)}</title>
 <meta name="description" content="{html.escape(description)}">
 <link rel="canonical" href="{canonical}">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<meta property="og:type" content="{'article' if slug in {g['slug'] for g in GUIDES} else 'website'}">
+<link rel="icon" href="{root}favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="{'article' if path in {g['slug'] for g in GUIDES} else 'website'}">
 <meta property="og:site_name" content="{SITE_NAME}">
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="{canonical}">
 <meta property="og:image" content="{BASE_URL}img/og.jpg">
 <meta name="theme-color" content="#6E1E2B">
-<link rel="stylesheet" href="style.css">
-<script src="shortlist.js" defer></script>
-{ld}
+<link rel="stylesheet" href="{root}style.css">
+<script src="{root}shortlist.js" defer></script>
+{chr(10).join(extra)}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap bar">
-    <a class="brand" href="index.html" aria-label="{SITE_NAME} home">
+    <a class="brand" href="{root}index.html" aria-label="{SITE_NAME} home">
       <svg viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg><span>{SITE_NAME}</span>
     </a>
     <nav aria-label="Main">{nav}</nav>
@@ -192,12 +230,12 @@ def page(slug, title, description, body, active="", jsonld=None, noindex=False):
 <footer class="site-footer">
   <div class="wrap foot">
     <div>
-      <a class="brand brand-foot" href="index.html"><svg viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg><span>{SITE_NAME}</span></a>
-      <p>Snsaarogya's own products, sold on Amazon.in.</p>
+      <a class="brand brand-foot" href="{root}index.html"><svg viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg><span>{SITE_NAME}</span></a>
+      <p>{footer_line()}</p>
     </div>
     <nav aria-label="Footer">
-      <a href="index.html">Our products</a><a href="guides.html">Information</a>
-      <a href="about.html">About</a><a href="disclosure.html">Affiliate disclosure &amp; privacy</a>
+      <a href="{root}index.html">Our products</a><a href="{root}guides.html">Information</a>
+      <a href="{root}about.html">About</a><a href="{root}disclosure.html">Affiliate disclosure &amp; privacy</a>
     </nav>
   </div>
   <div class="wrap fine">
@@ -213,8 +251,8 @@ def page(slug, title, description, body, active="", jsonld=None, noindex=False):
 
 def own_button(asin, label):
     """[[own:ASIN|LABEL]]: a button straight to one of our own products, with exactly its link from products.csv."""
-    p = next((p for p in PRODUCTS if p.asin == asin), None)
-    if p is None:                                   # not in products.csv: send readers to the Shop
+    p = next((p for p in PRODUCTS if p.asin == asin and p.own), None)
+    if p is None:                                   # not in products.csv: send readers to the products
         return '<a class="btn btn-amazon" href="index.html">See our products</a>'
     return (f'<a class="btn btn-amazon" href="{html.escape(own_link(p))}" target="_blank" '
             f'rel="{own_rel(p)}">{label} <span aria-hidden="true">&#8599;</span></a>')
@@ -240,10 +278,8 @@ def guide_card(g, sizes):
 </a>"""
 
 
-
-
 def own_link(p):
-    """The owner's Amazon.in affiliate link for one of our bowls, as checked by products.py."""
+    """The owner's affiliate link for a product, exactly as typed in products.csv (checked by products.py)."""
     return p.affiliate_link
 
 
@@ -251,8 +287,8 @@ def own_rel(p):
     return "sponsored nofollow noopener"
 
 
-def add_button(asin):
-    return (f'<button type="button" class="btn btn-ghost btn-sm" data-add="{asin}" aria-pressed="false" hidden>'
+def add_button(key):
+    return (f'<button type="button" class="btn btn-ghost btn-sm" data-add="{key}" aria-pressed="false" hidden>'
             'Add to shortlist</button>')
 
 
@@ -261,10 +297,12 @@ def caption(stem):
 
 
 def build_videos():
-    """Copy each product's newest website video, with a poster and captions, into video/. Returns the ids found."""
+    """Copy each own product's newest website video, with a poster and captions, into video/. Returns the ids found."""
     (OUT / "video").mkdir(exist_ok=True)
     found = set()
     for p in PRODUCTS:
+        if not p.own:
+            continue
         mp4s = sorted((VIDEOS / f"{p['id']}-product_intro").glob("v*/website/video.mp4"),
                       key=lambda f: int(f.parents[1].name[1:]))
         if not mp4s:
@@ -282,101 +320,113 @@ def build_videos():
     return found
 
 
-def product_card(p, sizes, videos=(), detail=False):
-    e, pid = html.escape, p["id"]
+def product_card(p, sizes, videos=(), detail=False, root=""):
+    """One product. root: the way from the page it sits on back to the site's top folder ("" or "../")."""
+    e, pid, store = html.escape, p["id"], p.store.name
+    href = f"{root}{p.store.code}/{pid}.html"
     specs = "".join(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in p["specs"])
-    has_video = pid in videos
-    label = "Photos and video" if has_video else "More photos" if p.has_details else "Details"
-    more = "" if detail else f' <a href="{pid}.html">{label} &rarr;</a>'
+    has_video = pid in videos and p.own
+    label = "Photos and video" if has_video else "More photos" if p.has_details and p.own else "Details"
+    more = "" if detail else f' <a href="{href}">{label} &rarr;</a>'
+    photo = p.own and f"product-{pid}" in sizes       # only our own photos: Amazon's need the Creators API
     extra = ""
     if detail and has_video:
         extra += f"""<figure class="product-video">
-    <video controls preload="none" playsinline poster="video/{pid}.jpg" width="1280" height="720">
-      <source src="video/{pid}.mp4" type="video/mp4">
-      <track kind="captions" src="video/{pid}.vtt" srclang="en" label="English">
+    <video controls preload="none" playsinline poster="{root}video/{pid}.jpg" width="1280" height="720">
+      <source src="{root}video/{pid}.mp4" type="video/mp4">
+      <track kind="captions" src="{root}video/{pid}.vtt" srclang="en" label="English">
     </video>
     <figcaption>30-second video of the {e(p['name'])}, made from our own photo, with its measured size. No sound.</figcaption>
   </figure>"""
-    if detail:
+    if detail and photo:
         shots = []
         for s in [s for s in ["photo"] + DETAILS.get(p.asin, {}).get("gallery", []) if f"g-{pid}-{s}" in sizes]:
-            thumb = img(f"g-{pid}-{s}", sizes, f"{p['name']}: {caption(s)}")
-            shots.append(f'<figure><a href="img/g-{pid}-{s}-full.webp" target="_blank" rel="noopener">{thumb}</a>'
+            thumb = img(f"g-{pid}-{s}", sizes, f"{p['name']}: {caption(s)}", root=root)
+            shots.append(f'<figure><a href="{root}img/g-{pid}-{s}-full.webp" target="_blank" rel="noopener">{thumb}</a>'
                          f"<figcaption>{caption(s)}</figcaption></figure>")
         extra += f'<div class="gallery">{"".join(shots)}</div>'
-    return f"""<article class="product" id="{pid}">
-  <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo') if f"product-{pid}" in sizes
-                             else f'<svg class="no-photo" viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg>'}</div>
+    if p.own:
+        note = (f"Sold by us on {store}; price and delivery are shown there. Small variations are natural in "
+                "traditional metalwork.")
+    else:
+        note = f"Sold on {store} by Amazon or a seller there. Check today's price and delivery on {store}."
+    image = (f'<div class="product-img">{img(f"product-{pid}", sizes, p["name"] + ", from our own photo", root=root)}'
+             '</div>' if photo else "")
+    return f"""<article class="product{'' if photo else ' no-img'}" id="{pid}">
+  {image}
   <div class="product-body">
-    {f'<h1>{e(p.name)}</h1>' if detail else f'<h3><a href="{pid}.html">{e(p.name)}</a></h3>'}{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
+    {f'<h1>{e(p.name)}</h1>' if detail else f'<h3><a href="{href}">{e(p.name)}</a></h3>'}{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
     {f'<dl class="specs">{specs}</dl>' if specs else ''}
     {f'<p class="uses"><strong>Use it for:</strong> {e(p.uses)}</p>' if p.uses else ''}
-    <div class="pick-actions"><a class="btn btn-amazon btn-sm" href="{html.escape(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {OWN_STORE} <span aria-hidden="true">&#8599;</span></a>
-      {add_button(p['asin'])}</div>
-    <p class="note">Sold by us on {OWN_STORE}; price and delivery are shown there. Small variations are natural in
-    traditional metalwork.{more}</p>
+    <div class="pick-actions"><a class="btn btn-amazon btn-sm" href="{e(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {store} <span aria-hidden="true">&#8599;</span></a>
+      {add_button(p.key)}</div>
+    <p class="note">{note}{more}</p>
   </div>
   {extra}
 </article>"""
 
 
-def slugify(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+def cards(ps, sizes, videos, root):
+    return f'<div class="products">{"".join(product_card(p, sizes, videos, root=root) for p in ps)}</div>'
 
 
-def pick_card(p, guide_titles, sizes):
-    e = html.escape
-    guide = (f'<p class="pick-guide">Related guide: <a href="{p.guide}.html">{e(guide_titles[p.guide])}</a></p>'
-             if p.guide else "")
-    photo = f'<div class="pick-img">{img(f"pick-{p.asin}", sizes, p.name + ", our own photo")}</div>' if p.photo else ""
-    return f"""<article class="pick" id="pick-{p.asin}">
-  {photo}
-  <span class="kicker">{e(p.category)}</span>
-  <h3>{e(p.name)}</h3>
-  <p>{e(p.why)}</p>
-  {guide}
-  <div class="pick-actions">
-    {add_button(p.asin)}
-    <a class="btn btn-amazon btn-sm" href="{e(p.link)}" target="_blank" rel="sponsored nofollow noopener">View on {STORE} <span aria-hidden="true">&#8599;</span></a>
-  </div>
-</article>"""
+def home_body(sizes, videos):
+    """The home page: one section per country, each with exactly that country's products from products.csv."""
+    used = stores_used()
+    tiles = ""
+    if len(used) > 1:
+        tiles = '<nav class="countries" aria-label="Choose your country" data-countries>' + "".join(
+            f'<a class="country" data-country="{s.code}" href="{s.code}/index.html"><span class="country-name">'
+            f'{s.country}</span><span class="country-store">Buy on {s.name}</span><span class="country-count">'
+            f'{len(store_products(s))} product{"" if len(store_products(s)) == 1 else "s"}</span></a>' for s in used) + "</nav>"
+    sections = []
+    for s in used:
+        ps = store_products(s)
+        more = (f'<p class="more-link"><a class="btn" href="{s.code}/index.html">See all {len(ps)} products for '
+                f'{s.country}</a></p>' if len(ps) > HOME_PREVIEW else "")
+        sections.append(f"""<section class="wrap section" id="{s.code}" data-country="{s.code}" aria-labelledby="h-{s.code}">
+  <div class="section-head"><h2 id="h-{s.code}">For shoppers in {s.country} <span class="store-tag">{s.name}</span></h2>
+  <a href="{s.code}/index.html">All {s.country} products &rarr;</a></div>
+  {cards(ps[:HOME_PREVIEW], sizes, videos, "")}{more}
+</section>""")
+    stores = " and ".join(s.name for s in used)
+    return f"""
+<section class="wrap section page-head"><p class="eyebrow">Shop on {stores}</p>
+<h1>Snsaarogya: shop by country</h1>
+<p class="hero-lede">Every button opens the product in your own country's Amazon store, where you see today's price
+and delivery and buy.</p>
+<p class="aff-note">There is no checkout on this site: you buy on Amazon. {DISCLOSURE}</p>
+{tiles}</section>
+<div data-countries>{"".join(sections)}</div>"""
 
 
-def home_pages(picks, guide_titles, sizes, videos):
-    """The home page (exactly the products in products.csv, then any Amazon.com.au picks) and the Shortlist page."""
-    groups = {}
-    for p in picks:
-        groups.setdefault(p.category, []).append(p)
-    picks_section = ""
-    if picks:
-        jump = "".join(f'<a href="#{slugify(c)}">{html.escape(c)}</a>' for c in groups) if len(groups) > 1 else ""
-        listing = (f'<nav class="jump" aria-label="Categories">{jump}</nav>' if jump else "") + "".join(
-            f'<section class="pick-group" id="{slugify(c)}" aria-labelledby="h-{slugify(c)}">'
-            f'<h3 class="group-title" id="h-{slugify(c)}">{html.escape(c)}</h3>'
-            f'<div class="picks">{"".join(pick_card(p, guide_titles, sizes) for p in ps)}</div></section>'
-            for c, ps in groups.items())
-        picks_section = f"""
-<section class="wrap section" id="picks">
-  <div class="section-head"><h2>Our picks <span class="store-tag">on {STORE}</span></h2></div>
-  <p class="section-lede">Products we chose, each with a plain reason why. Check the current price and delivery on
-  {STORE}.</p>
-  {listing}
+def country_body(s, sizes, videos):
+    ps = store_products(s)
+    others = [o for o in stores_used() if o != s]
+    switch = ("<p class=\"country-switch\">Not in " + s.country + "? See products for " + ", ".join(
+        f'<a href="../{o.code}/index.html">{o.country}</a>' for o in others) + ".</p>") if others else ""
+    if any(p.own for p in ps):
+        lede = (f"Our own products, with real photos and measured sizes"
+                + (", and products we've picked" if not all(p.own for p in ps) else "")
+                + f". Tap <strong>Buy on {s.name}</strong> to see today's price and delivery and to order on Amazon.")
+    else:
+        lede = (f"Products we've picked for homes in {s.country}. Tap <strong>Buy on {s.name}</strong> to see today's "
+                "price and delivery and to order on Amazon.")
+    return f"""
+<section class="wrap section page-head"><p class="eyebrow">For shoppers in {s.country}</p>
+<h1>Snsaarogya on {s.name}</h1>
+<p class="hero-lede">{lede}</p>
+<p class="aff-note">There is no checkout on this site: you buy on {s.name}. {DISCLOSURE}</p>
+{switch}</section>
+<section class="wrap section" aria-label="{s.country} products">
+  {cards(ps, sizes, videos, "../")}
 </section>"""
-    also = f", and products we picked for Australian homes on {STORE}" if picks else ""
-    home_body = f"""
-<section class="wrap section page-head"><p class="eyebrow">Sold by us on {OWN_STORE}</p>
-<h1>Shop Snsaarogya on {OWN_STORE}</h1>
-<p class="hero-lede">Our own products, with real photos and measured sizes{also}. Tap <strong>Buy on {OWN_STORE}</strong>
-to see today's price and delivery and to order on Amazon.</p>
-<p class="aff-note">There is no checkout on this site: you buy on Amazon. {DISCLOSURE}</p></section>
-<section class="wrap section" id="products" aria-label="Our products">
-  <div class="products">{"".join(product_card(p, sizes, videos) for p in PRODUCTS)}</div>
-</section>{picks_section}"""
 
-    data = {p["asin"]: {"name": p["name"], "category": "Our own products", "link": own_link(p), "store": OWN_STORE}
-            for p in PRODUCTS}
-    data.update({p.asin: {"name": p.name, "category": p.category, "link": p.link, "store": STORE} for p in picks})
-    shortlist_body = f"""
+
+def shortlist_body():
+    data = {p.key: {"name": p.name, "category": f"{p.store.country} \u00b7 {p.store.name}", "link": own_link(p),
+                    "store": p.store.name} for p in PRODUCTS}
+    return f"""
 <section class="wrap section page-head"><p class="eyebrow">Shortlist</p><h1>Your shortlist</h1>
 <p class="hero-lede">The products you saved. Open each one on Amazon to see today's price and delivery and to buy it
 there.</p>
@@ -390,48 +440,43 @@ there.</p>
   <p class="note">Your shortlist is saved only in this browser. It isn't sent to us, to Amazon or to anyone else.</p>
 </section>
 <script type="application/json" id="picks-data">{json.dumps(data).replace("</", "<\\/")}</script>"""
-    return home_body, shortlist_body
+
+
+LEGACY = {"kansa-bowl", "kansa-pedestal-bowl", "ashtadhatu-bowl"}   # product pages that lived at the top until 2026-12-13
 
 
 def main():
-    guide_titles = {g["slug"]: g["title"] for g in GUIDES}
-    try:
-        picks = load_picks(PICKS_CSV, guide_titles)
-    except PickError as e:
-        raise SystemExit(f"picks not built: {e}")
-    if OUT.resolve() == (HERE / "docs").resolve() and any(p.sample for p in picks):
-        raise SystemExit("sample picks may only be built into a preview folder (set SITE_OUT), never into docs/")
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
     sizes = build_images()
     shutil.copy(HERE / "style.css", OUT / "style.css")
     shutil.copy(HERE / "shortlist.js", OUT / "shortlist.js")
-    for p in picks:                                       # the owner's own photos of picks, when given
-        if p.photo:
-            sizes[f"pick-{p.asin}"] = save_webp(Image.open(p.photo).convert("RGB"), f"pick-{p.asin}", 640, 80)
     videos = build_videos()
-    home_body, shortlist_body = home_pages(picks, guide_titles, sizes, videos)
-    picks_note = (f'<p>Our <a href="index.html#picks">{STORE} picks</a> are products we chose ourselves. Amazon '
-                  f"doesn't choose or endorse them. We don't sell them: when you buy one, you buy it from {STORE} or a "
-                  "seller there, on Amazon's terms.</p>") if picks else ""
+    used = stores_used()
+    third_party = any(not p.own for p in PRODUCTS)
     (OUT / ".nojekyll").write_text("")
     pages = {}
 
-    cards = "".join(guide_card(g, sizes) for g in GUIDES)
     org = {"@context": "https://schema.org", "@type": "Organization", "name": SITE_NAME, "url": BASE_URL,
            "logo": BASE_URL + "favicon.svg"}
-    names = [p.name for p in PRODUCTS]
-    pages["index"] = page("index", f"Snsaarogya: Our Products on {OWN_STORE}",
-        (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0])
-        + f": sold by us on {OWN_STORE}, with real photos and measured sizes.", home_body, "Home", org)
+    stores = " and ".join(s.name for s in used)
+    pages["index"] = page("index", f"Snsaarogya: Products on {stores}", "Products from Snsaarogya, shown by country: "
+        + "; ".join(f"{len(store_products(s))} for {s.country} on {s.name}" for s in used) + ".",
+        home_body(sizes, videos), "Home", org, alternates=True)
+    for s in used:
+        names = [p.name for p in store_products(s)]
+        pages[f"{s.code}/index"] = page(f"{s.code}/index", f"Snsaarogya on {s.name}", f"For shoppers in {s.country}: "
+            + ", ".join(names[:4]) + (" and more" if len(names) > 4 else "") + f", each linked to {s.name}.",
+            country_body(s, sizes, videos), s.country, lang=s.lang, alternates=True)
 
+    cards_html = "".join(guide_card(g, sizes) for g in GUIDES)
     pages["guides"] = page("guides", "Information: Kansa Guides", "Background on Kansa bell metal: what it is, care, "
         "comparisons with brass, copper and steel, spotting genuine Kansa and gift ideas.", f"""
 <section class="wrap section page-head"><p class="eyebrow">Information</p><h1>About Kansa</h1>
 <p class="hero-lede">Short, practical guides for owners of Kansa tableware. To buy, see
 <a href="index.html">our products</a>.</p></section>
-<section class="wrap section"><div class="cards">{cards}</div></section>
+<section class="wrap section"><div class="cards">{cards_html}</div></section>
 <section class="band">
   <div class="wrap section">
     <h2>Kansa at a glance</h2>
@@ -444,7 +489,7 @@ def main():
   </div>
 </section>""", "Information")
 
-    for i, g in enumerate(GUIDES):
+    for g in GUIDES:
         others = [o for o in GUIDES if o["slug"] != g["slug"]][:3]
         mins = max(2, round(words(g["body"]) / 200))
         art = {"@context": "https://schema.org", "@type": "Article", "headline": g["title"],
@@ -464,51 +509,72 @@ def main():
 <section class="wrap section"><div class="section-head"><h2>Keep reading</h2></div>
 <div class="cards">{''.join(guide_card(o, sizes) for o in others)}</div></section>""", "Information", art)
 
-    taken = set(pages) | {g["slug"] for g in GUIDES} | {"about", "disclosure", "shortlist", "404"}
-    for p in PRODUCTS:                                    # one page per row of products.csv, nothing else
-        if p.id in taken:
-            raise SystemExit(f"product id {p.id!r} clashes with another page name")
-        pages[p.id] = page(p.id, p.name, (p.tagline + ". " if p.tagline else "") + f"Sold by us on {OWN_STORE}.", f"""
+    top_level = set(pages) | {"about", "disclosure", "shortlist", "404"}
+    for p in PRODUCTS:                                    # one page per row of products.csv, in its country's folder
+        path = f"{p.store.code}/{p.id}"
+        if path in pages:
+            raise SystemExit(f"product page {path!r} clashes with another page")
+        sold = (f"We sell this ourselves on {p.store.name}." if p.own else
+                f"We don't sell this ourselves: you buy it on {p.store.name}, from Amazon or a seller there.")
+        pages[path] = page(path, p.name, (p.tagline + ". " if p.tagline else "") + f"For shoppers in {p.store.country}: "
+            f"{'sold by us' if p.own else 'see it'} on {p.store.name}.", f"""
 <section class="wrap section">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> / {html.escape(p.name)}</nav>
-  <p class="aff-note">We sell this ourselves on {OWN_STORE}. {DISCLOSURE}</p>
-  <div class="products products-detail">{product_card(p, sizes, videos, True)}</div>
-</section>""", "Home")
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">{p.store.country}</a> / {html.escape(p.name)}</nav>
+  <p class="aff-note">{sold} {DISCLOSURE}</p>
+  <div class="products products-detail">{product_card(p, sizes, videos, True, "../")}</div>
+</section>""", p.store.country, lang=p.store.lang)
+    stubs = set()
+    for p in PRODUCTS:                                    # old addresses of our own bowls forward to their new pages
+        if p.own and p.id in LEGACY and p.store.code == "in":
+            if p.id in top_level:
+                raise SystemExit(f"product id {p.id!r} clashes with another page name")
+            new = f"in/{p.id}"
+            pages[p.id] = page(p.id, p.name, f"This page has moved to {url(new)}", f"""
+<section class="wrap section page-head"><h1>{html.escape(p.name)}</h1>
+<p class="hero-lede">This page has moved: <a href="{new}.html">see the {html.escape(p.name)}</a>.</p></section>""",
+                canonical=url(new), head=f'<meta http-equiv="refresh" content="0; url={new}.html">')
+            stubs.add(p.id)
 
     pages["shortlist"] = page("shortlist", "Your Shortlist", "The products you saved from Snsaarogya. Open each one "
-        "on Amazon to buy it.", shortlist_body, "Shortlist", noindex=True)
+        "on Amazon to buy it.", shortlist_body(), "Shortlist", noindex=True)
 
+    picked = (" We also pick a small number of other products for homes in " + " and ".join(s.country for s in used)
+              + ", each linked to Amazon in your own country.") if third_party else ""
     pages["about"] = page("about", "About Snsaarogya", "Snsaarogya is a small Indian brand of handmade Kansa "
-        "bell-metal tableware. This site shares plain, honest guides for Kansa buyers and owners.", f"""
+        "bell-metal tableware." + picked, f"""
 <article class="article"><div class="wrap narrow prose">
 <p class="eyebrow">About</p><h1>About Snsaarogya</h1>
-<p class="lede">Snsaarogya is a small Indian brand of handmade Kansa (bell metal) tableware.</p>
+<p class="lede">Snsaarogya is a small Indian brand of handmade Kansa (bell metal) tableware.{picked}</p>
 <p>Kansa is beautiful, but buying it can be confusing: it is easy to mix up with brass, sizes are hard to judge from
 photos, and many people are unsure how to care for it. We started this site to answer those questions plainly.</p>
 <h2>What we stand for</h2>
 <ul>
 <li><strong>Real measurements.</strong> Every bowl we sell is listed with its measured size and weight.</li>
-<li><strong>No exaggerated claims.</strong> We describe what the metal is and how to use it, nothing more.</li>
-<li><strong>Useful guides.</strong> Our guides cover Kansa in general, not only our own products.</li>
+<li><strong>No exaggerated claims.</strong> We describe what a product is and how to use it, nothing more.</li>
+<li><strong>Your own store.</strong> Every product opens in your own country's Amazon store, so you can buy it.</li>
 </ul>
 <h2>How we earn</h2>
-<p>We sell our own Kansa bowls on Amazon, and some links on this site are Amazon affiliate links. Read our
+<p>We sell our own Kansa bowls on Amazon, and the links on this site to Amazon are affiliate links. Read our
 <a href="disclosure.html">affiliate disclosure and privacy note</a> for details.</p>
 <p><a class="btn" href="index.html">See our products</a></p>
 </div></article>""", "About")
 
+    picks_note = ("<p>Most products on this site are made and sold by others. We choose them ourselves; Amazon doesn't "
+                  "choose or endorse them. We don't sell them: when you buy one, you buy it from Amazon or a seller "
+                  "there, on Amazon's terms.</p>") if third_party else ""
+    own_stores = " and ".join(sorted({p.store.name for p in PRODUCTS if p.own})) or "Amazon"
     pages["disclosure"] = page("disclosure", "Affiliate Disclosure and Privacy", "How Snsaarogya earns from links "
         "to Amazon, and what this site does (and does not) collect about visitors.", f"""
 <article class="article"><div class="wrap narrow prose">
 <p class="eyebrow">Disclosure</p><h1>Affiliate disclosure and privacy</h1>
 <h2>Affiliate disclosure</h2>
 <p><strong>{DISCLOSURE}</strong></p>
-<p>Snsaarogya is a participant in the Amazon Associates Programme, an affiliate advertising programme that lets sites
-earn advertising fees by linking to Amazon. When you buy through a link marked as going to Amazon, we may earn a small
-commission at no extra cost to you.</p>
+<p>Snsaarogya is a participant in the Amazon Associates Programme ({stores}), an affiliate advertising programme
+that lets sites earn advertising fees by linking to Amazon. When you buy through a link marked as going to Amazon, we
+may earn a commission at no extra cost to you.</p>
 {picks_note}
-<p>We also sell our own Snsaarogya bowls on {OWN_STORE}. When you buy one of those, we earn from the sale as the
-seller, and the "Buy on {OWN_STORE}" buttons for them are Amazon affiliate links too.</p>
+<p>We also sell our own Snsaarogya bowls on {own_stores}. When you buy one of those, we earn from the sale as the
+seller, and the "Buy on" buttons for them are Amazon affiliate links too.</p>
 <p>We don't show prices on this site because they change; the current price and delivery date are always shown on
 Amazon.</p>
 <h2>Privacy</h2>
@@ -516,22 +582,23 @@ Amazon.</p>
 <li>This site has no cookies, no analytics, no ads trackers and no forms. We don't collect personal information.</li>
 <li>Your shortlist is saved in your own browser's local storage. It never leaves your device, and the Clear shortlist
 button removes it.</li>
-<li>The site is hosted on GitHub Pages. GitHub may log visitors' IP addresses for security, as described in GitHub's
-privacy statement.</li>
+<li>The site is hosted on {HOST}. {HOST_NOTE}</li>
 <li>When you follow a link to Amazon, Amazon's own privacy notice and cookies apply on its site.</li>
 </ul>
 <h2>Trademarks</h2>
 <p>Amazon and the Amazon logo are trademarks of Amazon.com, Inc. or its affiliates.</p>
 </div></article>""")
 
-    pages["404"] = page("404", "Page not found", "This page could not be found.", """
+    pages["404"] = page("404", "Page not found", "This page could not be found.", f"""
 <section class="wrap section page-head"><h1>Page not found</h1>
-<p class="hero-lede">That page doesn't exist. See <a href="index.html">our products</a> or the
-<a href="guides.html">information</a> pages.</p></section>""")
+<p class="hero-lede">That page doesn't exist. See <a href="{BASE_URL}index.html">our products</a> or the
+<a href="{BASE_URL}guides.html">information</a> pages.</p></section>""")
 
-    for slug, text in pages.items():
-        (OUT / f"{slug}.html").write_text(text, encoding="utf-8")
-    urls = [BASE_URL] + [BASE_URL + f"{s}.html" for s in pages if s not in {"index", "404", "shortlist"}]
+    for path, text in pages.items():
+        f = OUT / f"{path}.html"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+    urls = [url(p) for p in pages if p not in {"404", "shortlist"} | stubs]
     (OUT / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"  <url><loc>{u}</loc><lastmod>{UPDATED}</lastmod></url>\n" for u in urls) + "</urlset>\n", encoding="utf-8")
@@ -543,38 +610,48 @@ privacy statement.</li>
     texts = {s: re.sub(r"<[^>]+>", " ", t) for s, t in pages.items()}
     findings = claims.scan(texts)
     assert not findings, findings
-    coupling_audit([p.affiliate_link for p in PRODUCTS] + [k.link for k in picks])
+    coupling_audit([(p.store.code, p.affiliate_link) for p in PRODUCTS])
     internal_links_audit()
     for p in PRODUCTS:
         if not p.has_details:
-            print(f"NOTE: {p.name} is new: it shows its name and Buy button only. Ask Claude to add its photos "
-                  "and description.")
+            print(f"NOTE: {p.name} ({p.store.name}) is new: it shows its name and Buy button only. Ask Claude to add "
+                  "a short description.")
     total = sum(words(g["body"]) for g in GUIDES)
     print(f"built {len(pages)} pages, {len(list((OUT / 'img').iterdir()))} images, {total} words of guides, "
-          f"{len(picks)} {STORE_HOST} picks; claims scan clean -> {OUT}")
+          + ", ".join(f"{len(store_products(s))} {s.name} products" for s in used) + f"; claims scan clean -> {OUT}")
 
 
 AMAZON_URL = re.compile(r"https?://[^\s\"'<>]*(?:amazon|amzn|amzlinks)[^\s\"'<>]*", re.I)
 
 
-def coupling_audit(allowed):
-    """Every Amazon link on every page must be exactly one of the owner's links (products.csv, picks.csv)."""
-    allowed, bad = set(allowed), []
-    for f in sorted(OUT.glob("*.html")):
-        for url in AMAZON_URL.findall(f.read_text(encoding="utf-8")):
-            if html.unescape(url) not in allowed:
-                bad.append(f"{f.name}: {url}")
+def coupling_audit(links):
+    """Every Amazon link on every page must be exactly one of the owner's links in products.csv, and a country's
+    pages (in/, au/) may only link to that country's store. links: (store code, link) pairs."""
+    by_code = {}
+    for code, link in links:
+        by_code.setdefault(code, set()).add(link)
+    everything = set().union(*by_code.values()) if by_code else set()
+    codes, bad = {s.code for s in STORES}, []
+    for f in sorted(OUT.rglob("*.html")):
+        rel = f.relative_to(OUT).as_posix()
+        folder = rel.split("/")[0] if "/" in rel else ""
+        allowed = by_code.get(folder, set()) if folder in codes else everything
+        for u in AMAZON_URL.findall(f.read_text(encoding="utf-8")):
+            if html.unescape(u) not in allowed:
+                bad.append(f"{rel}: {u}")
     if bad:
-        raise SystemExit("Amazon links that are not in products.csv:\n" + "\n".join(bad))
+        raise SystemExit("Amazon links that are not in products.csv, or on the wrong country's page:\n" + "\n".join(bad))
 
 
 def internal_links_audit():
-    """Every link to another page of this site must lead to a file that was built."""
-    bad = []
-    for f in sorted(OUT.glob("*.html")):
+    """Every link to another page or file of this site must lead to a file that was built, inside the site."""
+    top, bad = OUT.resolve(), []
+    for f in sorted(OUT.rglob("*.html")):
+        rel = f.relative_to(OUT).as_posix()
         for href in re.findall(r'(?:href|src)="([^"#:]+)(?:#[^"]*)?"', f.read_text(encoding="utf-8")):
-            if not (OUT / href).exists():
-                bad.append(f"{f.name}: {href}")
+            target = (f.parent / href).resolve()
+            if not target.is_file() or top not in target.parents:
+                bad.append(f"{rel}: {href}")
     if bad:
         raise SystemExit("links to pages that don't exist:\n" + "\n".join(sorted(set(bad))))
 

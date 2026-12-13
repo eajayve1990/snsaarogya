@@ -15,10 +15,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 KEY = "snsaarogya-shortlist-v1"
-A, B = "B0AAAAAAA1", "B0AAAAAAA2"
+A, B = "in:B0AAAAAAA1", "au:B0AAAAAAA1"   # one ASIN, two countries' stores
 DATA = {
-    A: {"name": "Kansa katori", "category": "Our own bowls", "link": f"https://www.amazon.in/dp/{A}", "store": "Amazon.in"},
-    B: {"name": "<img src=x onerror=alert(1)>", "category": "Brass", "link": f"https://www.amazon.com.au/dp/{B}?tag=snsaarogya-22"},
+    A: {"name": "Kansa katori", "category": "Our own bowls", "link": f"https://www.amazon.in/dp/{A[3:]}", "store": "Amazon.in"},
+    B: {"name": "<img src=x onerror=alert(1)>", "category": "Brass", "link": f"https://www.amazon.com.au/dp/{B[3:]}?tag=snsaarogya-22"},
 }
 
 SCENARIO = """
@@ -47,7 +47,7 @@ console.log("SL_RESULT " + JSON.stringify(out));
 @pytest.mark.skipif(not EDGE.exists(), reason="Microsoft Edge not installed")
 def test_shortlist_in_edge(tmp_path):
     shutil.copy(ROOT / "shortlist.js", tmp_path / "shortlist.js")
-    seed = json.dumps(["B0RETIRED1", "<img>", A])
+    seed = json.dumps(["in:B0RETIRED1", "<img>", "B0AAAAAAA1", A])   # retired, junk, old format
     page = f"""<!doctype html><html><head><meta charset="utf-8">
 <script>localStorage.setItem("{KEY}", {json.dumps(seed)});</script>
 <script src="shortlist.js"></script></head><body>
@@ -59,9 +59,12 @@ def test_shortlist_in_edge(tmp_path):
 </body></html>"""
     (tmp_path / "t.html").write_text(page, encoding="utf-8")
     profile = tmp_path / "profile"
-    subprocess.run([str(EDGE), "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
-                    "--enable-logging", "--v=0", f"--user-data-dir={profile}", "--dump-dom",
-                    (tmp_path / "t.html").as_uri()], capture_output=True, timeout=90)
+    try:                                              # the result is read from Edge's log below, not its exit
+        subprocess.run([str(EDGE), "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
+                        "--enable-logging", "--v=0", f"--user-data-dir={profile}", "--dump-dom",
+                        (tmp_path / "t.html").as_uri()], capture_output=True, timeout=90)
+    except subprocess.TimeoutExpired:                 # Edge sometimes lingers after writing the result: it is killed
+        pass
     log, found = profile / "chrome_debug.log", None
     for _ in range(120):                              # Edge's first start in a fresh profile takes ~45 s
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""

@@ -285,7 +285,7 @@ housewarming and puja gifts.</p>
 #   photos: listing-image folders under Amazon-FBA/data/listing_images. gallery: listing images to show.
 DETAILS = {
     "B0HVCF3W8T": {
-        "id": "kansa-bowl", "title": "Snsaarogya Kansa Bowl Bell Metal Katori 12.5 cm 240 g",
+        "own": True, "id": "kansa-bowl", "title": "Snsaarogya Kansa Bowl Bell Metal Katori 12.5 cm 240 g",
         "must": ["kansa"], "may": [],
         "tagline": "A wide, gently rounded bell-metal katori",
         "uses": "Dry fruits, namkeen, sweets, kheer and puja prasad. Also lovely for floating flowers.",
@@ -296,7 +296,7 @@ DETAILS = {
         "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
     },
     "B0HVCMZV5Y": {
-        "id": "kansa-pedestal-bowl", "title": "Snsaarogya Kansa Pedestal Bowl Bell Metal Katori 9 cm 250 g",
+        "own": True, "id": "kansa-pedestal-bowl", "title": "Snsaarogya Kansa Pedestal Bowl Bell Metal Katori 9 cm 250 g",
         "must": ["kansa", "pedestal"], "may": [],
         "tagline": "A deep katori raised on a flared foot",
         "uses": "Puja prasad, bhog, dry fruits, sweets and mithai. An elegant piece for the home altar.",
@@ -307,7 +307,7 @@ DETAILS = {
         "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
     },
     "B0HV51SLNY": {
-        "id": "ashtadhatu-bowl", "title": "SNSAAROGYA Ashtadhatu Bowl with Pedestal Base, 11.5 cm",
+        "own": True, "id": "ashtadhatu-bowl", "title": "SNSAAROGYA Ashtadhatu Bowl with Pedestal Base, 11.5 cm",
         "must": ["ashtadhatu"], "may": ["pedestal"],
         "tagline": "A footed katori with a flared rim",
         "uses": "Dry fruits, mithai, namkeen and prasad. Best for dry foods: serve sour or salty dishes in it, "
