@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 tests/.tmp/
+~$*
+.autoupdate-state
+.autoupdate.lock
+UPDATE-STATUS.txt
+autoupdate.log
+photos/

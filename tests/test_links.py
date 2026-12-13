@@ -6,14 +6,17 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import build  # noqa: E402
-from content import GUIDES, PRODUCTS  # noqa: E402
+from content import GUIDES  # noqa: E402
+from products import SHORT_HOSTS  # noqa: E402
+
+PRODUCTS = build.PRODUCTS
 
 TAG = "snsaarogya-21"
 
 
 def tagged_or_short(url):
     u = urlsplit(url)
-    if u.netloc in build.AMAZON_SHORT_HOSTS:
+    if u.netloc in SHORT_HOSTS:
         return True
     return u.netloc == "www.amazon.in" and parse_qs(u.query).get("tag") == [TAG]
 

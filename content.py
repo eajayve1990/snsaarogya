@@ -1,6 +1,7 @@
 """Site content: original guides and product facts. Plain, factual, no health or purity claims.
 
-[[own:PRODUCT_ID|LABEL]] in a body becomes a button to one of our own bowls (the owner's affiliate link).
+[[own:PRODUCT_ID|LABEL]] in a body becomes a button to one of our own bowls (its affiliate link in
+products.csv; if the product is hidden or gone, the button goes to the Shop page instead).
 [[shop:QUERY|LABEL]] becomes an Amazon.in search button carrying the Associates tag set in build.py.
 """
 
@@ -277,47 +278,19 @@ housewarming and puja gifts.</p>
 # (SiteStripe short link, given by the owner 2026-12-12); without one the button uses the plain /dp/ASIN link.
 # "photos": the listing-image folder and real photo under Amazon-FBA/data/listing_images; "gallery": image files
 # shown on the Our Bowls page, in order. "video": the website video from snsaarogya-affiliate (amae.py run).
-PRODUCTS = [
-    {
-        "id": "kansa-bowl",
-        "name": "Snsaarogya Kansa Bowl",
-        "tagline": "A wide, gently rounded bell-metal katori",
-        "asin": "B0HVCF3W8T",
-        "affiliate_link": "https://link.amazon/B01sWTxUZ",
-        "photos": ("Big_Bowl_Kansa/out", "Big_Bowl_Kansa/src"),
-        "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
-        "specs": [("Material", "Kansa (bell metal)"), ("Top diameter", "12.5 cm"), ("Height", "4 cm"),
-                  ("Weight", "240 g"), ("Finish", "Mirror-polished gold, turned lines inside the rim"),
-                  ("Care", "Hand wash only")],
-        "uses": "Dry fruits, namkeen, sweets, kheer and puja prasad. Also lovely for floating flowers.",
-    },
-    {
-        "id": "kansa-pedestal-bowl",
-        "name": "Snsaarogya Kansa Pedestal Bowl",
-        "tagline": "A deep katori raised on a flared foot",
-        "asin": "B0HVCMZV5Y",
-        "affiliate_link": "https://amzn.to/4g1ONMa",
-        "photos": ("Pedestal_Bowl_Kansa/out", "Pedestal_Bowl_Kansa/src"),
-        "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
-        "specs": [("Material", "Kansa (bell metal)"), ("Top diameter", "9 cm"), ("Height", "7.1 cm"),
-                  ("Base", "5.6 cm"), ("Weight", "250 g"),
-                  ("Finish", "Mirror-polished gold, turned band below the rim"), ("Care", "Hand wash only")],
-        "uses": "Puja prasad, bhog, dry fruits, sweets and mithai. An elegant piece for the home altar.",
-    },
-    {
-        "id": "ashtadhatu-bowl",
-        "name": "Snsaarogya Ashtadhatu Bowl",
-        "tagline": "A footed katori with a flared rim",
-        "asin": "B0HV51SLNY",
-        "photos": ("ashtadhatu-bowl/out/Kansa_Bowl", "ashtadhatu-bowl/src"),   # folder name is historical
-        "gallery": ["02_overview", "03_dimensions", "04_details", "05_uses", "06_gifting", "07_care"],
-        "specs": [("Material", "Ashtadhatu (traditional alloy)"), ("Top diameter", "11.5 cm"), ("Height", "5.3 cm"),
-                  ("Base", "6.8 cm"), ("Weight", "280 g"), ("Finish", "Mirror-polished, golden"),
-                  ("Care", "Hand wash only")],
-        "uses": "Dry fruits, mithai, namkeen and prasad. Best for dry foods: serve sour or salty dishes in it, "
-                "don't store them.",
-    },
-]
+# Names, links, descriptions and sizes of our own products live in products.csv (the owner edits it; see products.py).
+# This maps a product id to its photo set: listing-image folders under Amazon-FBA/data/listing_images and the gallery
+# images to show. A new product without an entry here uses the photo column of products.csv instead.
+MEDIA = {
+    "kansa-bowl": {"photos": ("Big_Bowl_Kansa/out", "Big_Bowl_Kansa/src"),
+                   "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting",
+                               "08_care"]},
+    "kansa-pedestal-bowl": {"photos": ("Pedestal_Bowl_Kansa/out", "Pedestal_Bowl_Kansa/src"),
+                            "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses",
+                                        "07_gifting", "08_care"]},
+    "ashtadhatu-bowl": {"photos": ("ashtadhatu-bowl/out/Kansa_Bowl", "ashtadhatu-bowl/src"),   # folder name is historical
+                        "gallery": ["02_overview", "03_dimensions", "04_details", "05_uses", "06_gifting", "07_care"]},
+}
 
 # captions for gallery files, by the part of the file name after the number
 GALLERY_CAPTIONS = {

@@ -197,3 +197,4 @@ button.btn-sm { font-size: .92rem; }
   .gallery { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.product-img .no-photo { display: block; width: 96px; margin: 70px auto; fill: none; stroke: var(--gold, #b8860b); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: .6; }

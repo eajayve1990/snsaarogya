@@ -1,6 +1,8 @@
 """Build the Snsaarogya guide site into docs/ (served by GitHub Pages).
 
 Run: F:\\Development\\Projects\\Amazon-FBA\\.venv\\Scripts\\python build.py
+Our products: the owner edits products.csv (see products.py). autoupdate.py, running in the background, rebuilds,
+tests and publishes the site each time it is saved.
 Picks: add amazon.com.au products to picks.csv (see picks.py), rebuild, then run deploy.py.
 Videos: made in snsaarogya-affiliate with  amae.py run <product id> --platform website ; build.py copies the newest.
 Preview without touching docs/: set SITE_OUT (an output folder) and PICKS_CSV (a test CSV) in the environment.
@@ -12,11 +14,12 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import quote_plus
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from content import GALLERY_CAPTIONS, GUIDES, PRODUCTS, UPDATED
+from content import GALLERY_CAPTIONS, GUIDES, MEDIA, UPDATED
+from products import ProductError, load as load_products
 from picks import STORE_HOST, PickError, load as load_picks
 
 # ---- settings -------------------------------------------------------------------------------------------------
@@ -31,6 +34,11 @@ DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 HERE = Path(__file__).parent
 OUT = Path(os.environ.get("SITE_OUT") or HERE / "docs")
 PICKS_CSV = Path(os.environ.get("PICKS_CSV") or HERE / "picks.csv")
+PRODUCTS_CSV = Path(os.environ.get("PRODUCTS_CSV") or HERE / "products.csv")   # the owner edits this in Excel
+try:
+    PRODUCTS = load_products(PRODUCTS_CSV, MEDIA)
+except ProductError as err:
+    raise SystemExit(f"products.csv problem: {err}") from None
 STORE = "Amazon.com.au"
 FBA = Path(r"F:\Development\Projects\Amazon-FBA")
 SRC = FBA / "data" / "listing_images"
@@ -113,11 +121,18 @@ def build_images():
     og.paste(t, ((1200 - t.width) // 2, (630 - t.height) // 2), t)
     og.save(OUT / "img" / "og.jpg", quality=86)
     for p in PRODUCTS:                                    # card photo, real photo and listing-image gallery
-        out_dir, src_dir = (SRC / d for d in p["photos"])
+        if p.id not in MEDIA:                             # a new product: its one photo from products.csv
+            if p.photo:
+                im = Image.open(p.photo).convert("RGB")
+                sizes[f"product-{p.id}"] = save_webp(im, f"product-{p.id}", 900)
+                sizes[f"g-{p.id}-photo"] = save_webp(im, f"g-{p.id}-photo", 560, 78)
+                sizes[f"g-{p.id}-photo-full"] = save_webp(im, f"g-{p.id}-photo-full", 1600, 80)
+            continue
+        out_dir, src_dir = (SRC / d for d in MEDIA[p.id]["photos"])
         sizes[f"product-{p['id']}"] = save_webp(shadowed(Image.open(src_dir / "bowl_cutout.png").convert("RGBA")),
                                                 f"product-{p['id']}", 900)
         photo = next(src_dir.glob("product_photo.*"))
-        files = [("photo", photo)] + [(stem, out_dir / f"{stem}.png") for stem in p["gallery"]]
+        files = [("photo", photo)] + [(stem, out_dir / f"{stem}.png") for stem in MEDIA[p.id]["gallery"]]
         for stem, f in files:
             im = Image.open(f).convert("RGB")
             sizes[f"g-{p['id']}-{stem}"] = save_webp(im, f"g-{p['id']}-{stem}", 560, 78)
@@ -218,8 +233,9 @@ def page(slug, title, description, body, active="", jsonld=None, noindex=False):
 
 def own_button(pid, label):
     """[[own:PRODUCT_ID|LABEL]]: a button straight to one of our own bowls, through the owner's affiliate link."""
-    p = next((p for p in PRODUCTS if p["id"] == pid), None)
-    assert p, f"[[own:{pid}|...]] names no product in content.PRODUCTS"
+    p = next((p for p in PRODUCTS if p.id == pid), None)
+    if p is None:                                   # hidden or removed in products.csv: send readers to the Shop
+        return '<a class="btn btn-amazon" href="shop.html">See our bowls in the Shop</a>'
     return (f'<a class="btn btn-amazon" href="{html.escape(own_link(p))}" target="_blank" '
             f'rel="{own_rel(p)}">{label} <span aria-hidden="true">&#8599;</span></a>')
 
@@ -243,22 +259,15 @@ def guide_card(g, sizes):
 </a>"""
 
 
-AMAZON_SHORT_HOSTS = {"amzn.to", "link.amazon"}      # Amazon's own short-link domains (.amazon is Amazon's TLD)
 
 
 def own_link(p):
-    """The owner's Amazon.in affiliate link for one of our bowls, else its product page with our tag."""
-    link = p.get("affiliate_link", "")
-    if not link:
-        return amazon_link(asin=p["asin"])
-    u = urlsplit(link)
-    assert u.scheme == "https" and (u.netloc in AMAZON_SHORT_HOSTS or u.netloc == AMAZON) and len(u.path) > 1, \
-        f"{p['id']}: affiliate_link must be an https Amazon link (amzn.to, link.amazon or {AMAZON}), got {link!r}"
-    return link
+    """The owner's Amazon.in affiliate link for one of our bowls, as checked by products.py."""
+    return p.affiliate_link
 
 
 def own_rel(p):
-    return "sponsored nofollow noopener" if p.get("affiliate_link") or ASSOCIATE_TAG else "noopener"
+    return "sponsored nofollow noopener"
 
 
 def add_button(asin):
@@ -294,7 +303,7 @@ def build_videos():
 
 def product_card(p, sizes, videos=(), detail=False):
     e, pid = html.escape, p["id"]
-    specs = "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in p["specs"])
+    specs = "".join(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in p["specs"])
     has_video = pid in videos
     more = "" if detail else f' <a href="our-kansa.html#{pid}">Photos{" and video" if has_video else ""} &rarr;</a>'
     extra = ""
@@ -308,13 +317,14 @@ def product_card(p, sizes, videos=(), detail=False):
   </figure>"""
     if detail:
         shots = []
-        for s in ["photo"] + p["gallery"]:
+        for s in [s for s in ["photo"] + MEDIA.get(pid, {}).get("gallery", []) if f"g-{pid}-{s}" in sizes]:
             thumb = img(f"g-{pid}-{s}", sizes, f"{p['name']}: {caption(s)}")
             shots.append(f'<figure><a href="img/g-{pid}-{s}-full.webp" target="_blank" rel="noopener">{thumb}</a>'
                          f"<figcaption>{caption(s)}</figcaption></figure>")
         extra += f'<div class="gallery">{"".join(shots)}</div>'
     return f"""<article class="product" id="{pid}">
-  <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo')}</div>
+  <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo') if f"product-{pid}" in sizes
+                             else f'<svg class="no-photo" viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg>'}</div>
   <div class="product-body">
     <h3>{e(p['name'])}</h3><p class="tagline">{e(p['tagline'])}</p>
     <dl class="specs">{specs}</dl>

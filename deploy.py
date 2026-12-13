@@ -64,7 +64,8 @@ def main():
     if not (HERE / ".git").exists():
         git("init", "-b", BRANCH)
         git("remote", "add", "origin", f"https://github.com/{OWNER}/{REPO}.git")
-    (HERE / ".gitignore").write_text("__pycache__/\n*.pyc\n.pytest_cache/\ntests/.tmp/\n")
+    (HERE / ".gitignore").write_text("__pycache__/\n*.pyc\n.pytest_cache/\ntests/.tmp/\n"
+                                 "~$*\n.autoupdate-state\n.autoupdate.lock\nUPDATE-STATUS.txt\nautoupdate.log\nphotos/\n")
     uid = api("GET", "/user")[1]["id"]
     git("config", "user.email", f"{uid}+{OWNER}@users.noreply.github.com")
     git("config", "user.name", OWNER)
