@@ -1,32 +1,32 @@
 HOW TO UPDATE YOUR PRODUCTS ON THE WEBSITE
 
-1. Open products.csv (in this folder) in Excel.
-2. Change a link or description, or add a new row for a new product.
-3. Save it, and close Excel.
+products.csv has two columns only:
+  name            the product name as it should appear on the site
+  affiliate_link  your Amazon.in link for it, from SiteStripe: the "Short link" (amzn.to/...) or the "Full link"
+                  (https://www.amazon.in/dp/...&tag=snsaarogya-21...)
+
+1. Open products.csv in Excel, change or add a row, save, and close Excel.
    If Excel asks about the format, choose "Keep Current Format".
-   For Hindi or other special characters, use File > Save As > "CSV UTF-8".
-4. In about 2 to 4 minutes the website updates by itself. You'll see a Windows notification:
-     "Website updated": the changes are live.
-     "Website NOT updated": the message says which row is wrong and why. Fix it and save again.
+2. In about 2 to 4 minutes the website updates itself, and a Windows notification tells you the result:
+     "Website updated": live now.
+     "Website NOT updated": the message names the row and the problem. Nothing changed online. Fix it and save again.
    UPDATE-STATUS.txt in this folder always shows the last result.
 
-COLUMNS
-  id                 Leave as is for your existing bowls (it links the photos and video).
-                     Leave blank for a new product; it is made from the name.
-  show               yes or no. "no" hides a product without deleting the row.
-  name               Product name as it should appear on the site.
-  affiliate_link     Your Amazon.in SiteStripe link (amzn.to/..., link.amazon/..., or a full amazon.in/dp/... link).
-                     A full link without your tag gets snsaarogya-21 added automatically.
-  asin               The 10-character code after /dp/ on the Amazon page (e.g. B0HVCF3W8T).
-                     Needed for short links; for a full /dp/ link it can be blank.
-  short_description  One line under the name (up to 120 characters).
-  use_it_for         What it's good for (up to 300 characters).
-  material ... care  Optional sizes and details; blank ones are left off the page.
-  photo              Only for a new product: put the photo (jpg/png/webp) in the "photos" folder here and type
-                     its file name, e.g. diya.jpg. Without one the product shows a placeholder.
+WHAT THE SITE GUARANTEES
+  - Every "Buy on Amazon.in" button for a product is exactly the link in your file: nothing added or changed.
+  - The site contains no other Amazon links. The build refuses to publish if it finds one.
+  - Each link is checked before publishing: it must open an Amazon.in product page carrying your tag snsaarogya-21.
+    (An amzn.to link is checked once, the first time it appears.)
+  - The name must fit the product the link opens. A swapped name and link is refused.
 
-RULES THE SITE CHECKS FOR YOU (Amazon Associates rules)
-  No prices, ratings, star counts, review counts, "best seller", "% off" or deal words: Amazon shows those.
-  No health or cure claims.
-  Links must be your own Amazon.in links.
-  This file is for products you sell. Ask before adding other brands' products: those need different wording.
+LINKS THAT ARE REFUSED, AND WHY
+  link.amazon/... and amzlinks.in/...  On phones these push visitors into the Amazon app, which can open the wrong
+                                       country's store. Use SiteStripe's Short link or Full link instead.
+  Links without your tag, with someone else's tag, to another country's Amazon, or to a search page.
+  Names with prices, ratings, review counts or deal words (Amazon's rules).
+
+NEW PRODUCTS
+  Add just the name and link. The product appears with its name and Buy button. Ask Claude to add its photos,
+  description and sizes; Claude keeps those in content.py. This file is only for products you sell yourself.
+
+To hide a product, delete its row.

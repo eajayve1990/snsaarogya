@@ -1,8 +1,8 @@
 """Site content: original guides and product facts. Plain, factual, no health or purity claims.
 
-[[own:PRODUCT_ID|LABEL]] in a body becomes a button to one of our own bowls (its affiliate link in
-products.csv; if the product is hidden or gone, the button goes to the Shop page instead).
-[[shop:QUERY|LABEL]] becomes an Amazon.in search button carrying the Associates tag set in build.py.
+[[own:ASIN|LABEL]] in a body becomes a button to one of our own products, using exactly its affiliate link in
+products.csv; if that product is not in products.csv, the button goes to the Shop page instead. The site has no
+other links to Amazon (build.py refuses any).
 """
 
 UPDATED = "2026-12-10"
@@ -45,7 +45,7 @@ of artisans have worked with it for generations.</p>
 Indian families.</li>
 <li><strong>Decor:</strong> a polished Kansa bowl with floating flowers or diyas makes a simple festive centrepiece.</li>
 </ul>
-[[own:kansa-bowl|See our Kansa katori on Amazon.in]]
+[[own:B0HVCF3W8T|See our Kansa katori on Amazon.in]]
 
 <h2>What to expect when you own Kansa</h2>
 <ul>
@@ -97,7 +97,7 @@ Don't leave the juice sitting on the surface.</li>
 instructions, then wash and dry.</li>
 </ul>
 <p>For the fine turned lines inside a rim, a soft old toothbrush gets into the grooves without scratching.</p>
-[[shop:copper brass cleaning powder|Find copper and brass cleaners on Amazon]]
+[[own:B0HVCF3W8T|See our Kansa bowl on Amazon.in]]
 
 <h2>What to avoid</h2>
 <ul>
@@ -165,7 +165,7 @@ classic wedding and festival gift.</li>
 <li><strong>For puja items and decor:</strong> brass is widely used for diyas, bells and idols.</li>
 <li><strong>For water vessels:</strong> copper lotas and jugs are traditionally used to keep drinking water.</li>
 </ul>
-[[shop:kansa thali set|Browse Kansa thali sets on Amazon]]
+[[own:B0HVCMZV5Y|See our Kansa pedestal bowl on Amazon.in]]
 
 <h2>The short version</h2>
 <p>If you want something you can forget about, choose steel. If you want something with history that rings when you
@@ -210,7 +210,7 @@ coating. A magnet that does not stick only rules out steel; it does not prove th
 <li>a price per kilogram far below other Kansa sellers;</li>
 <li>no weight given at all.</li>
 </ul>
-[[own:kansa-pedestal-bowl|See our Kansa pedestal bowl on Amazon.in]]
+[[own:B0HVCMZV5Y|See our Kansa pedestal bowl on Amazon.in]]
 
 <h2>The only test that proves it</h2>
 <p>A metal analysis (usually an XRF test) at a metal-testing lab shows the exact percentages of copper, tin and any
@@ -247,7 +247,7 @@ the very first day in the new home.</li>
 <li><strong>Annaprashan (first-rice ceremony):</strong> a small katori and spoon make a lovely keepsake.</li>
 <li><strong>Return gifts:</strong> single katoris or small bowls, each tied with a ribbon.</li>
 </ul>
-[[own:kansa-pedestal-bowl|See our small Kansa katori on Amazon.in]]
+[[own:B0HVCMZV5Y|See our small Kansa katori on Amazon.in]]
 
 <h2>Choosing well</h2>
 <ul>
@@ -278,18 +278,46 @@ housewarming and puja gifts.</p>
 # (SiteStripe short link, given by the owner 2026-12-12); without one the button uses the plain /dp/ASIN link.
 # "photos": the listing-image folder and real photo under Amazon-FBA/data/listing_images; "gallery": image files
 # shown on the Our Bowls page, in order. "video": the website video from snsaarogya-affiliate (amae.py run).
-# Names, links, descriptions and sizes of our own products live in products.csv (the owner edits it; see products.py).
-# This maps a product id to its photo set: listing-image folders under Amazon-FBA/data/listing_images and the gallery
-# images to show. A new product without an entry here uses the photo column of products.csv instead.
-MEDIA = {
-    "kansa-bowl": {"photos": ("Big_Bowl_Kansa/out", "Big_Bowl_Kansa/src"),
-                   "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting",
-                               "08_care"]},
-    "kansa-pedestal-bowl": {"photos": ("Pedestal_Bowl_Kansa/out", "Pedestal_Bowl_Kansa/src"),
-                            "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses",
-                                        "07_gifting", "08_care"]},
-    "ashtadhatu-bowl": {"photos": ("ashtadhatu-bowl/out/Kansa_Bowl", "ashtadhatu-bowl/src"),   # folder name is historical
-                        "gallery": ["02_overview", "03_dimensions", "04_details", "05_uses", "06_gifting", "07_care"]},
+# The owner keeps products.csv to two columns (name, affiliate_link). Everything else about a product lives here, keyed
+# by the ASIN its link opens (see products.py). Claude maintains this from the owner's listing files.
+#   id: file names of its photos and video, and its anchor on the page. title: its Amazon.in title (from the owner).
+#   must / may: words its name must / may contain; a name using another product's words is refused as a mix-up.
+#   photos: listing-image folders under Amazon-FBA/data/listing_images. gallery: listing images to show.
+DETAILS = {
+    "B0HVCF3W8T": {
+        "id": "kansa-bowl", "title": "Snsaarogya Kansa Bowl Bell Metal Katori 12.5 cm 240 g",
+        "must": ["kansa"], "may": [],
+        "tagline": "A wide, gently rounded bell-metal katori",
+        "uses": "Dry fruits, namkeen, sweets, kheer and puja prasad. Also lovely for floating flowers.",
+        "specs": [("Material", "Kansa (bell metal)"), ("Top diameter", "12.5 cm"), ("Height", "4 cm"),
+                  ("Weight", "240 g"), ("Finish", "Mirror-polished gold, turned lines inside the rim"),
+                  ("Care", "Hand wash only")],
+        "photos": ("Big_Bowl_Kansa/out", "Big_Bowl_Kansa/src"),
+        "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
+    },
+    "B0HVCMZV5Y": {
+        "id": "kansa-pedestal-bowl", "title": "Snsaarogya Kansa Pedestal Bowl Bell Metal Katori 9 cm 250 g",
+        "must": ["kansa", "pedestal"], "may": [],
+        "tagline": "A deep katori raised on a flared foot",
+        "uses": "Puja prasad, bhog, dry fruits, sweets and mithai. An elegant piece for the home altar.",
+        "specs": [("Material", "Kansa (bell metal)"), ("Top diameter", "9 cm"), ("Height", "7.1 cm"),
+                  ("Base", "5.6 cm"), ("Weight", "250 g"),
+                  ("Finish", "Mirror-polished gold, turned band below the rim"), ("Care", "Hand wash only")],
+        "photos": ("Pedestal_Bowl_Kansa/out", "Pedestal_Bowl_Kansa/src"),
+        "gallery": ["02_overview", "03_dimensions", "04_angles", "05_details", "06_uses", "07_gifting", "08_care"],
+    },
+    "B0HV51SLNY": {
+        "id": "ashtadhatu-bowl", "title": "SNSAAROGYA Ashtadhatu Bowl with Pedestal Base, 11.5 cm",
+        "must": ["ashtadhatu"], "may": ["pedestal"],
+        "tagline": "A footed katori with a flared rim",
+        "uses": "Dry fruits, mithai, namkeen and prasad. Best for dry foods: serve sour or salty dishes in it, "
+                "don't store them.",
+        "specs": [("Material", "Ashtadhatu (traditional alloy)"), ("Top diameter", "11.5 cm"), ("Height", "5.3 cm"),
+                  ("Base", "6.8 cm"), ("Weight", "280 g"), ("Finish", "Mirror-polished, golden"),
+                  ("Care", "Hand wash only")],
+        "photos": ("ashtadhatu-bowl/out/Kansa_Bowl", "ashtadhatu-bowl/src"),   # folder name is historical
+        "gallery": ["02_overview", "03_dimensions", "04_details", "05_uses", "06_gifting", "07_care"],
+    },
 }
 
 # captions for gallery files, by the part of the file name after the number

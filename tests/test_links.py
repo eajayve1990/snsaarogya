@@ -1,51 +1,58 @@
-"""Every Amazon button must carry the owner's Amazon.in affiliate tracking (the 2026-12-13 bug: untagged search links)."""
+"""Every Amazon button on the built site is exactly one of the owner's links from products.csv: nothing else."""
+import os
+import re
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest
 
-import build  # noqa: E402
-from content import GUIDES  # noqa: E402
-from products import SHORT_HOSTS  # noqa: E402
-
-PRODUCTS = build.PRODUCTS
-
-TAG = "snsaarogya-21"
+SITE = Path(__file__).resolve().parents[1]
+FIXTURE = Path(__file__).parent / "fixtures" / "products.csv"
+sys.path.insert(0, str(SITE))
 
 
-def tagged_or_short(url):
-    u = urlsplit(url)
-    if u.netloc in SHORT_HOSTS:
-        return True
-    return u.netloc == "www.amazon.in" and parse_qs(u.query).get("tag") == [TAG]
+@pytest.fixture(scope="module")
+def build():
+    os.environ["PRODUCTS_CSV"] = str(FIXTURE)     # the same three bowls as the live file, offline (link-check.json)
+    sys.modules.pop("build", None)
+    import build as b
+    yield b
+    os.environ.pop("PRODUCTS_CSV")
+    sys.modules.pop("build", None)
 
 
-def test_tag_is_amazon_in():
-    assert build.ASSOCIATE_TAG == TAG
+def test_every_product_button_is_the_csv_link_verbatim(build):
+    links = [row.split(",", 1)[1].strip() for row in FIXTURE.read_text(encoding="utf-8-sig").splitlines()[1:]]
+    assert [p.affiliate_link for p in build.PRODUCTS] == links
+    for p in build.PRODUCTS:
+        assert build.own_link(p) == p.affiliate_link
 
 
-def test_search_and_product_links_are_tagged():
-    assert tagged_or_short(build.amazon_link("kansa bowl"))
-    assert tagged_or_short(build.amazon_link(asin="B0HV51SLNY"))
-
-
-def test_every_own_bowl_link_earns():
-    for p in PRODUCTS:
-        assert tagged_or_short(build.own_link(p)), p["id"]
-        assert "sponsored" in build.own_rel(p), p["id"]
-
-
-def test_guide_buttons_all_earn():
-    import re
+def test_guide_buttons_only_use_csv_links(build):
+    from content import GUIDES
+    allowed = {p.affiliate_link for p in build.PRODUCTS}
     for g in GUIDES:
-        for href in re.findall(r'href="([^"]+)"', build.expand_shop(g["body"])):
-            href = href.replace("&amp;", "&")
-            if "amazon" in href or "amzn" in href:
-                assert tagged_or_short(href), (g["slug"], href)
+        body = build.expand_shop(g["body"])
+        for href in re.findall(r'href="(https?://[^"]+)"', body):
+            assert href.replace("&amp;", "&") in allowed, (g["slug"], href)
 
 
-def test_own_marker_uses_the_affiliate_link():
-    pedestal = next(p for p in PRODUCTS if p["id"] == "kansa-pedestal-bowl")
-    out = build.expand_shop("[[own:kansa-pedestal-bowl|See it]]")
-    assert pedestal["affiliate_link"] in out and 'rel="sponsored nofollow noopener"' in out
+def test_guide_button_for_a_product_not_in_the_csv_goes_to_the_shop(build):
+    assert 'href="shop.html"' in build.expand_shop("[[own:B0NOTTHERE|See it]]")
+
+
+def test_unknown_marker_stops_the_build(build):
+    with pytest.raises(SystemExit):
+        build.expand_shop("[[shop:kansa|Search Amazon]]")
+
+
+def test_audit_refuses_any_amazon_link_not_in_the_csv(build, tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "OUT", tmp_path)
+    good = build.PRODUCTS[0].affiliate_link
+    (tmp_path / "a.html").write_text(f'<a href="{good.replace("&", "&amp;")}">x</a>', encoding="utf-8")
+    build.coupling_audit([good])                   # passes
+    (tmp_path / "b.html").write_text('<a href="https://www.amazon.in/s?k=x&amp;tag=snsaarogya-21">y</a>'
+                                     '<script>{"link": "https://link.amazon/B01sWTxUZ"}</script>', encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        build.coupling_audit([good])
+    assert "b.html: https://www.amazon.in/s?k=x" in str(e.value) and "link.amazon/B01sWTxUZ" in str(e.value)

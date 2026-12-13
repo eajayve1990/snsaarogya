@@ -14,19 +14,16 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import quote_plus
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from content import GALLERY_CAPTIONS, GUIDES, MEDIA, UPDATED
+from content import DETAILS, GALLERY_CAPTIONS, GUIDES, UPDATED
 from products import ProductError, load as load_products
 from picks import STORE_HOST, PickError, load as load_picks
 
 # ---- settings -------------------------------------------------------------------------------------------------
 SITE_NAME = "Snsaarogya"
 BASE_URL = "https://eajayve1990.github.io/snsaarogya/"
-AMAZON = "www.amazon.in"          # store for our own bowls and the guides' search buttons
-ASSOCIATE_TAG = "snsaarogya-21"   # amazon.in tracking ID, read from the owner's own SiteStripe short links (2026-12-13).
                                   # snsaarogya-22 is the amazon.com.au one (picks.csv only).
 QA_EAGER = bool(os.environ.get("QA_EAGER"))   # screenshots only: headless capture does not scroll lazy images in
 DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
@@ -36,7 +33,7 @@ OUT = Path(os.environ.get("SITE_OUT") or HERE / "docs")
 PICKS_CSV = Path(os.environ.get("PICKS_CSV") or HERE / "picks.csv")
 PRODUCTS_CSV = Path(os.environ.get("PRODUCTS_CSV") or HERE / "products.csv")   # the owner edits this in Excel
 try:
-    PRODUCTS = load_products(PRODUCTS_CSV, MEDIA)
+    PRODUCTS = load_products(PRODUCTS_CSV, DETAILS, HERE / "link-check.json")
 except ProductError as err:
     raise SystemExit(f"products.csv problem: {err}") from None
 STORE = "Amazon.com.au"
@@ -49,18 +46,6 @@ OWN_STORE = "Amazon.in"
 LOTUS = ('<path d="M24 37c-5-4-7.5-9-7.5-14S19 13 24 8.5c5 4.5 7.5 9.5 7.5 14.5S29 33 24 37z"/>'
          '<path d="M24 37c-7 0-13-3.5-16.5-10.5 4.5-1.5 9-.5 12.5 2"/>'
          '<path d="M24 37c7 0 13-3.5 16.5-10.5-4.5-1.5-9-.5-12.5 2"/><path d="M10 41h28"/>')
-
-
-def amazon_link(query="", asin=""):
-    url = f"https://{AMAZON}/dp/{asin}" if asin else f"https://{AMAZON}/s?k={quote_plus(query)}"
-    if ASSOCIATE_TAG:
-        url += ("&" if "?" in url else "?") + f"tag={ASSOCIATE_TAG}"
-    return url
-
-
-def shop_button(query, label, cls="btn btn-amazon"):
-    return (f'<a class="{cls}" href="{html.escape(amazon_link(query))}" target="_blank" '
-            f'rel="sponsored nofollow noopener">{label} <span aria-hidden="true">&#8599;</span></a>')
 
 
 # ---- images ---------------------------------------------------------------------------------------------------
@@ -121,18 +106,14 @@ def build_images():
     og.paste(t, ((1200 - t.width) // 2, (630 - t.height) // 2), t)
     og.save(OUT / "img" / "og.jpg", quality=86)
     for p in PRODUCTS:                                    # card photo, real photo and listing-image gallery
-        if p.id not in MEDIA:                             # a new product: its one photo from products.csv
-            if p.photo:
-                im = Image.open(p.photo).convert("RGB")
-                sizes[f"product-{p.id}"] = save_webp(im, f"product-{p.id}", 900)
-                sizes[f"g-{p.id}-photo"] = save_webp(im, f"g-{p.id}-photo", 560, 78)
-                sizes[f"g-{p.id}-photo-full"] = save_webp(im, f"g-{p.id}-photo-full", 1600, 80)
+        media = DETAILS.get(p.asin, {})
+        if "photos" not in media:                        # a new product: no photos until Claude adds its details
             continue
-        out_dir, src_dir = (SRC / d for d in MEDIA[p.id]["photos"])
+        out_dir, src_dir = (SRC / d for d in media["photos"])
         sizes[f"product-{p['id']}"] = save_webp(shadowed(Image.open(src_dir / "bowl_cutout.png").convert("RGBA")),
                                                 f"product-{p['id']}", 900)
         photo = next(src_dir.glob("product_photo.*"))
-        files = [("photo", photo)] + [(stem, out_dir / f"{stem}.png") for stem in MEDIA[p.id]["gallery"]]
+        files = [("photo", photo)] + [(stem, out_dir / f"{stem}.png") for stem in media["gallery"]]
         for stem, f in files:
             im = Image.open(f).convert("RGB")
             sizes[f"g-{p['id']}-{stem}"] = save_webp(im, f"g-{p['id']}-{stem}", 560, 78)
@@ -231,10 +212,10 @@ def page(slug, title, description, body, active="", jsonld=None, noindex=False):
 """
 
 
-def own_button(pid, label):
-    """[[own:PRODUCT_ID|LABEL]]: a button straight to one of our own bowls, through the owner's affiliate link."""
-    p = next((p for p in PRODUCTS if p.id == pid), None)
-    if p is None:                                   # hidden or removed in products.csv: send readers to the Shop
+def own_button(asin, label):
+    """[[own:ASIN|LABEL]]: a button straight to one of our own products, with exactly its link from products.csv."""
+    p = next((p for p in PRODUCTS if p.asin == asin), None)
+    if p is None:                                   # not in products.csv: send readers to the Shop
         return '<a class="btn btn-amazon" href="shop.html">See our bowls in the Shop</a>'
     return (f'<a class="btn btn-amazon" href="{html.escape(own_link(p))}" target="_blank" '
             f'rel="{own_rel(p)}">{label} <span aria-hidden="true">&#8599;</span></a>')
@@ -243,8 +224,9 @@ def own_button(pid, label):
 def expand_shop(body):
     body = re.sub(r"\[\[own:([^|\]]+)\|([^\]]+)\]\]",
                   lambda m: f'<p class="shop">{own_button(m.group(1), m.group(2))}</p>', body)
-    return re.sub(r"\[\[shop:([^|\]]+)\|([^\]]+)\]\]",
-                  lambda m: f'<p class="shop">{shop_button(m.group(1), m.group(2))}</p>', body)
+    if "[[" in body:
+        raise SystemExit(f"unknown button marker in a guide: {body[body.index('[['):][:60]}")
+    return body
 
 
 def words(text):
@@ -317,7 +299,7 @@ def product_card(p, sizes, videos=(), detail=False):
   </figure>"""
     if detail:
         shots = []
-        for s in [s for s in ["photo"] + MEDIA.get(pid, {}).get("gallery", []) if f"g-{pid}-{s}" in sizes]:
+        for s in [s for s in ["photo"] + DETAILS.get(p.asin, {}).get("gallery", []) if f"g-{pid}-{s}" in sizes]:
             thumb = img(f"g-{pid}-{s}", sizes, f"{p['name']}: {caption(s)}")
             shots.append(f'<figure><a href="img/g-{pid}-{s}-full.webp" target="_blank" rel="noopener">{thumb}</a>'
                          f"<figcaption>{caption(s)}</figcaption></figure>")
@@ -326,9 +308,9 @@ def product_card(p, sizes, videos=(), detail=False):
   <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo') if f"product-{pid}" in sizes
                              else f'<svg class="no-photo" viewBox="0 0 48 48" aria-hidden="true">{LOTUS}</svg>'}</div>
   <div class="product-body">
-    <h3>{e(p['name'])}</h3><p class="tagline">{e(p['tagline'])}</p>
-    <dl class="specs">{specs}</dl>
-    <p class="uses"><strong>Use it for:</strong> {e(p['uses'])}</p>
+    <h3>{e(p['name'])}</h3>{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
+    {f'<dl class="specs">{specs}</dl>' if specs else ''}
+    {f'<p class="uses"><strong>Use it for:</strong> {e(p.uses)}</p>' if p.uses else ''}
     <div class="pick-actions">{add_button(p['asin'])}
       <a class="btn btn-amazon btn-sm" href="{html.escape(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {OWN_STORE} <span aria-hidden="true">&#8599;</span></a></div>
     <p class="note">Sold by us on {OWN_STORE}; price and delivery are shown there. Small variations are natural in
@@ -603,9 +585,28 @@ privacy statement.</li>
     texts = {s: re.sub(r"<[^>]+>", " ", t) for s, t in pages.items()}
     findings = claims.scan(texts)
     assert not findings, findings
+    coupling_audit([p.affiliate_link for p in PRODUCTS] + [k.link for k in picks])
+    for p in PRODUCTS:
+        if not p.has_details:
+            print(f"NOTE: {p.name} is new: it shows its name and Buy button only. Ask Claude to add its photos "
+                  "and description.")
     total = sum(words(g["body"]) for g in GUIDES)
     print(f"built {len(pages)} pages, {len(list((OUT / 'img').iterdir()))} images, {total} words of guides, "
           f"{len(picks)} {STORE_HOST} picks; claims scan clean -> {OUT}")
+
+
+AMAZON_URL = re.compile(r"https?://[^\s\"'<>]*(?:amazon|amzn|amzlinks)[^\s\"'<>]*", re.I)
+
+
+def coupling_audit(allowed):
+    """Every Amazon link on every page must be exactly one of the owner's links (products.csv, picks.csv)."""
+    allowed, bad = set(allowed), []
+    for f in sorted(OUT.glob("*.html")):
+        for url in AMAZON_URL.findall(f.read_text(encoding="utf-8")):
+            if html.unescape(url) not in allowed:
+                bad.append(f"{f.name}: {url}")
+    if bad:
+        raise SystemExit("Amazon links that are not in products.csv:\n" + "\n".join(bad))
 
 
 if __name__ == "__main__":

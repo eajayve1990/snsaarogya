@@ -50,6 +50,7 @@ def notify(title, text):
 
 def update():
     """Build, test, publish. Returns (ok, message for the owner)."""
+    notes = []
     for name, args, timeout in STEPS:
         try:
             r = subprocess.run([str(PY), *args], cwd=HERE, capture_output=True, text=True, timeout=timeout,
@@ -58,11 +59,13 @@ def update():
             return False, f"The {name} step took too long and was stopped. Save the file again to retry."
         out = (r.stdout + r.stderr).strip()
         log(f"{name} exit {r.returncode}\n{out}")
+        notes += [l[6:] for l in out.splitlines() if l.startswith("NOTE: ")]
         if r.returncode:
             lines = [l for l in out.splitlines() if l.strip()]
-            reason = next((l for l in lines if "products.csv problem" in l or "ProductError" in l), "\n".join(lines[-6:]))
+            reason = next((l for l in lines if "products.csv problem" in l or "not in products.csv" in l),
+                          "\n".join(lines[-6:]))
             return False, f"Not published: the {name} step failed.\n{reason}\nFix the file and save it again."
-    return True, out.splitlines()[-1] if out else "published"
+    return True, "\n".join([out.splitlines()[-1] if out else "published", *notes])
 
 
 def main():
@@ -85,7 +88,7 @@ def main():
                 stamp = f"{datetime.datetime.now():%d %b %Y %H:%M}"
                 STATUS.write_text(f"{'OK' if ok else 'PROBLEM'}  {stamp}\n{msg}\n", encoding="utf-8")
                 notify("Website updated" if ok else "Website NOT updated", msg if not ok else
-                       "Your changes are live at eajayve1990.github.io/snsaarogya")
+                       "Your changes are live at eajayve1990.github.io/snsaarogya" + (" (see UPDATE-STATUS.txt)" if "\n" in msg else ""))
                 done = fp
                 STATE.write_text(fp)
         except OSError as e:                             # file open in Excel mid-save, disk hiccup: try again shortly

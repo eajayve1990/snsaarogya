@@ -1,5 +1,5 @@
 /* Snsaarogya shortlist: products a visitor saves from the Picks page, kept only in this browser's localStorage.
-   Every link to Amazon.com.au is a plain link the visitor clicks: no redirects, pop-ups or automatic opening. */
+   Every link to Amazon is a plain link the visitor clicks: no redirects, pop-ups or automatic opening. */
 (function () {
   "use strict";
   var KEY = "snsaarogya-shortlist-v1";
