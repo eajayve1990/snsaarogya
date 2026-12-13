@@ -1,0 +1,10 @@
+// Cloudflare Workers settings for snsaarogya.com: serve the built site in docs/ as static files (no code runs).
+// Cloudflare rebuilds on every push to main (Workers Builds: deploy command "npx wrangler deploy", no build command).
+{
+  "name": "snsaarogya",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./docs",
+    "not_found_handling": "404-page"
+  }
+}
