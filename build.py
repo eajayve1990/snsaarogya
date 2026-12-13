@@ -1,7 +1,9 @@
 """Build the Snsaarogya guide site into docs/ (served by GitHub Pages).
 
 Run: F:\\Development\\Projects\\Amazon-FBA\\.venv\\Scripts\\python build.py
-After Amazon Associates approval: set ASSOCIATE_TAG (and product ASINs in content.py), rebuild, run deploy.py.
+Picks: add amazon.com.au products to picks.csv (see picks.py), rebuild, then run deploy.py.
+Videos: made in snsaarogya-affiliate with  amae.py run <product id> --platform website ; build.py copies the newest.
+Preview without touching docs/: set SITE_OUT (an output folder) and PICKS_CSV (a test CSV) in the environment.
 """
 import html
 import json
@@ -10,25 +12,31 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from content import GUIDES, PRODUCTS, UPDATED
+from content import GALLERY_CAPTIONS, GUIDES, PRODUCTS, UPDATED
+from picks import STORE_HOST, PickError, load as load_picks
 
 # ---- settings -------------------------------------------------------------------------------------------------
 SITE_NAME = "Snsaarogya"
 BASE_URL = "https://eajayve1990.github.io/snsaarogya/"
-AMAZON = "www.amazon.in"          # the store your Associates account belongs to
-ASSOCIATE_TAG = ""                # e.g. "snsaarogya-21" once Amazon Associates approves the account
+AMAZON = "www.amazon.in"          # store for our own bowls and the guides' search buttons
+ASSOCIATE_TAG = "snsaarogya-21"   # amazon.in tracking ID, read from the owner's own SiteStripe short links (2026-12-13).
+                                  # snsaarogya-22 is the amazon.com.au one (picks.csv only).
 QA_EAGER = bool(os.environ.get("QA_EAGER"))   # screenshots only: headless capture does not scroll lazy images in
 DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 
 HERE = Path(__file__).parent
-OUT = HERE / "docs"
+OUT = Path(os.environ.get("SITE_OUT") or HERE / "docs")
+PICKS_CSV = Path(os.environ.get("PICKS_CSV") or HERE / "picks.csv")
+STORE = "Amazon.com.au"
 FBA = Path(r"F:\Development\Projects\Amazon-FBA")
 SRC = FBA / "data" / "listing_images"
 BIG, PED = SRC / "Big_Bowl_Kansa", SRC / "Pedestal_Bowl_Kansa"
+VIDEOS = Path(r"F:\Development\Projects\snsaarogya-affiliate\storage\campaigns")   # amae.py run <id> --platform website
+OWN_STORE = "Amazon.in"
 
 LOTUS = ('<path d="M24 37c-5-4-7.5-9-7.5-14S19 13 24 8.5c5 4.5 7.5 9.5 7.5 14.5S29 33 24 37z"/>'
          '<path d="M24 37c-7 0-13-3.5-16.5-10.5 4.5-1.5 9-.5 12.5 2"/>'
@@ -104,8 +112,16 @@ def build_images():
     t.thumbnail((1080, 560), Image.LANCZOS)
     og.paste(t, ((1200 - t.width) // 2, (630 - t.height) // 2), t)
     og.save(OUT / "img" / "og.jpg", quality=86)
-    sizes["product-kansa-bowl"] = save_webp(shadowed(big), "product-kansa-bowl", 900)
-    sizes["product-kansa-pedestal-bowl"] = save_webp(shadowed(ped), "product-kansa-pedestal-bowl", 900)
+    for p in PRODUCTS:                                    # card photo, real photo and listing-image gallery
+        out_dir, src_dir = (SRC / d for d in p["photos"])
+        sizes[f"product-{p['id']}"] = save_webp(shadowed(Image.open(src_dir / "bowl_cutout.png").convert("RGBA")),
+                                                f"product-{p['id']}", 900)
+        photo = next(src_dir.glob("product_photo.*"))
+        files = [("photo", photo)] + [(stem, out_dir / f"{stem}.png") for stem in p["gallery"]]
+        for stem, f in files:
+            im = Image.open(f).convert("RGB")
+            sizes[f"g-{p['id']}-{stem}"] = save_webp(im, f"g-{p['id']}-{stem}", 560, 78)
+            sizes[f"g-{p['id']}-{stem}-full"] = save_webp(im, f"g-{p['id']}-{stem}-full", 1600, 80)
     big_r = {v: Image.open(BIG / "src" / f"render_{v}.png").convert("RGBA") for v in ("angle", "top", "high")}
     ped_r = {v: Image.open(PED / "src" / f"render_{v}.png").convert("RGBA") for v in ("angle", "high")}
     scenes = {
@@ -117,14 +133,6 @@ def build_images():
     }
     for name, (cut, frac, *shadow) in scenes.items():
         sizes[name] = save_webp(scene(cut, frac, shadow=shadow[0] if shadow else True), name, None, 80)
-    pages = {
-        "product-kansa-bowl-dimensions": BIG / "out" / "03_dimensions.png",
-        "product-kansa-bowl-details": BIG / "out" / "05_details.png",
-        "product-kansa-pedestal-bowl-dimensions": PED / "out" / "03_dimensions.png",
-        "product-kansa-pedestal-bowl-details": PED / "out" / "05_details.png",
-    }
-    for name, f in pages.items():
-        sizes[name] = save_webp(Image.open(f).convert("RGB"), name, 900, 80)
     (OUT / "favicon.svg").write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="10" '
         f'fill="#6E1E2B"/><g fill="none" stroke="#E2B65C" stroke-width="2.6" stroke-linecap="round" '
@@ -140,14 +148,19 @@ def img(name, sizes, alt, cls="", eager=False):
 
 
 # ---- page shell -----------------------------------------------------------------------------------------------
-NAV = [("index.html", "Home"), ("guides.html", "Guides"), ("our-kansa.html", "Our Kansa"), ("about.html", "About")]
+NAV = [("index.html", "Home"), ("guides.html", "Guides"), ("shop.html", "Shop"), ("our-kansa.html", "Our Bowls"),
+       ("about.html", "About"), ("shortlist.html", "Shortlist")]
+COUNT = '<span class="count" data-count hidden></span>'   # filled in by shortlist.js
 
 
-def page(slug, title, description, body, active="", jsonld=None):
+def page(slug, title, description, body, active="", jsonld=None, noindex=False):
     canonical = BASE_URL + ("" if slug == "index" else f"{slug}.html")
     full_title = title if slug == "index" else f"{title} | {SITE_NAME}"
-    nav = "".join(f'<a href="{h}"{" aria-current=\"page\"" if l == active else ""}>{l}</a>' for h, l in NAV)
+    nav = "".join(f'<a href="{h}"{" aria-current=\"page\"" if l == active else ""}>{l}{COUNT if l == "Shortlist" else ""}</a>'
+                  for h, l in NAV)
     ld = f'<script type="application/ld+json">{json.dumps(jsonld)}</script>' if jsonld else ""
+    if noindex:
+        ld = '<meta name="robots" content="noindex">\n' + ld
     return f"""<!doctype html>
 <html lang="en-IN">
 <head>
@@ -165,6 +178,7 @@ def page(slug, title, description, body, active="", jsonld=None):
 <meta property="og:image" content="{BASE_URL}img/og.jpg">
 <meta name="theme-color" content="#6E1E2B">
 <link rel="stylesheet" href="style.css">
+<script src="shortlist.js" defer></script>
 {ld}
 </head>
 <body>
@@ -187,13 +201,13 @@ def page(slug, title, description, body, active="", jsonld=None):
       <p>Plain, honest guides to Kansa bell metal and traditional Indian tableware.</p>
     </div>
     <nav aria-label="Footer">
-      <a href="guides.html">All guides</a><a href="our-kansa.html">Our Kansa</a>
+      <a href="guides.html">All guides</a><a href="shop.html">Shop</a><a href="our-kansa.html">Our bowls</a>
       <a href="about.html">About</a><a href="disclosure.html">Affiliate disclosure &amp; privacy</a>
     </nav>
   </div>
   <div class="wrap fine">
-    <p><strong>{DISCLOSURE}</strong> Links to Amazon on this site may be affiliate links. Amazon and the Amazon logo
-    are trademarks of Amazon.com, Inc. or its affiliates.</p>
+    <p><strong>{DISCLOSURE}</strong> Links to Amazon on this site may be affiliate links. We don't sell anything on
+    this site: you buy on Amazon. Amazon and the Amazon logo are trademarks of Amazon.com, Inc. or its affiliates.</p>
     <p>&copy; 2026 {SITE_NAME}. Updated {UPDATED}.</p>
   </div>
 </footer>
@@ -202,7 +216,17 @@ def page(slug, title, description, body, active="", jsonld=None):
 """
 
 
+def own_button(pid, label):
+    """[[own:PRODUCT_ID|LABEL]]: a button straight to one of our own bowls, through the owner's affiliate link."""
+    p = next((p for p in PRODUCTS if p["id"] == pid), None)
+    assert p, f"[[own:{pid}|...]] names no product in content.PRODUCTS"
+    return (f'<a class="btn btn-amazon" href="{html.escape(own_link(p))}" target="_blank" '
+            f'rel="{own_rel(p)}">{label} <span aria-hidden="true">&#8599;</span></a>')
+
+
 def expand_shop(body):
+    body = re.sub(r"\[\[own:([^|\]]+)\|([^\]]+)\]\]",
+                  lambda m: f'<p class="shop">{own_button(m.group(1), m.group(2))}</p>', body)
     return re.sub(r"\[\[shop:([^|\]]+)\|([^\]]+)\]\]",
                   lambda m: f'<p class="shop">{shop_button(m.group(1), m.group(2))}</p>', body)
 
@@ -219,31 +243,199 @@ def guide_card(g, sizes):
 </a>"""
 
 
-def product_card(p, sizes, detail=False):
+AMAZON_SHORT_HOSTS = {"amzn.to", "link.amazon"}      # Amazon's own short-link domains (.amazon is Amazon's TLD)
+
+
+def own_link(p):
+    """The owner's Amazon.in affiliate link for one of our bowls, else its product page with our tag."""
+    link = p.get("affiliate_link", "")
+    if not link:
+        return amazon_link(asin=p["asin"])
+    u = urlsplit(link)
+    assert u.scheme == "https" and (u.netloc in AMAZON_SHORT_HOSTS or u.netloc == AMAZON) and len(u.path) > 1, \
+        f"{p['id']}: affiliate_link must be an https Amazon link (amzn.to, link.amazon or {AMAZON}), got {link!r}"
+    return link
+
+
+def own_rel(p):
+    return "sponsored nofollow noopener" if p.get("affiliate_link") or ASSOCIATE_TAG else "noopener"
+
+
+def add_button(asin):
+    return (f'<button type="button" class="btn btn-ghost btn-sm" data-add="{asin}" aria-pressed="false" hidden>'
+            'Add to shortlist</button>')
+
+
+def caption(stem):
+    return "Real photo" if stem == "photo" else GALLERY_CAPTIONS[stem.split("_", 1)[1]]
+
+
+def build_videos():
+    """Copy each product's newest website video, with a poster and captions, into video/. Returns the ids found."""
+    (OUT / "video").mkdir(exist_ok=True)
+    found = set()
+    for p in PRODUCTS:
+        mp4s = sorted((VIDEOS / f"{p['id']}-product_intro").glob("v*/website/video.mp4"),
+                      key=lambda f: int(f.parents[1].name[1:]))
+        if not mp4s:
+            print(f"no website video for {p['id']} (in snsaarogya-affiliate: amae.py run {p['id']} --platform website)")
+            continue
+        d = mp4s[-1].parent
+        shutil.copy(d / "video.mp4", OUT / "video" / f"{p['id']}.mp4")
+        poster = Image.open(d / "cover.jpg").convert("RGB")
+        poster.thumbnail((1280, 1280), Image.LANCZOS)
+        poster.save(OUT / "video" / f"{p['id']}.jpg", quality=82)
+        srt = (d / "captions.srt").read_text(encoding="utf-8")
+        (OUT / "video" / f"{p['id']}.vtt").write_text(
+            "WEBVTT\n\n" + re.sub(r"(\d\d:\d\d:\d\d),(\d{3})", r"\1.\2", srt), encoding="utf-8")
+        found.add(p["id"])
+    return found
+
+
+def product_card(p, sizes, videos=(), detail=False):
+    e, pid = html.escape, p["id"]
     specs = "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in p["specs"])
-    link = amazon_link(p["search"], p["asin"])
-    gallery = ""
+    has_video = pid in videos
+    more = "" if detail else f' <a href="our-kansa.html#{pid}">Photos{" and video" if has_video else ""} &rarr;</a>'
+    extra = ""
+    if detail and has_video:
+        extra += f"""<figure class="product-video">
+    <video controls preload="none" playsinline poster="video/{pid}.jpg" width="1280" height="720">
+      <source src="video/{pid}.mp4" type="video/mp4">
+      <track kind="captions" src="video/{pid}.vtt" srclang="en" label="English">
+    </video>
+    <figcaption>30-second video of the {e(p['name'])}, made from our own photo, with its measured size. No sound.</figcaption>
+  </figure>"""
     if detail:
-        gallery = '<div class="gallery">' + "".join(img(n, sizes, f"{p['name']}: listing image") for n in p["gallery"]) + "</div>"
-    return f"""<article class="product" id="{p['id']}">
-  <div class="product-img">{img(p['image'], sizes, p['name'] + ', real photo')}</div>
+        shots = []
+        for s in ["photo"] + p["gallery"]:
+            thumb = img(f"g-{pid}-{s}", sizes, f"{p['name']}: {caption(s)}")
+            shots.append(f'<figure><a href="img/g-{pid}-{s}-full.webp" target="_blank" rel="noopener">{thumb}</a>'
+                         f"<figcaption>{caption(s)}</figcaption></figure>")
+        extra += f'<div class="gallery">{"".join(shots)}</div>'
+    return f"""<article class="product" id="{pid}">
+  <div class="product-img">{img(f"product-{pid}", sizes, p['name'] + ', from our own photo')}</div>
   <div class="product-body">
-    <h3>{p['name']}</h3><p class="tagline">{p['tagline']}</p>
+    <h3>{e(p['name'])}</h3><p class="tagline">{e(p['tagline'])}</p>
     <dl class="specs">{specs}</dl>
-    <p class="uses"><strong>Use it for:</strong> {p['uses']}</p>
-    <p><a class="btn btn-amazon" href="{html.escape(link)}" target="_blank" rel="sponsored nofollow noopener">View on Amazon <span aria-hidden="true">&#8599;</span></a></p>
-    <p class="note">Price and delivery are shown on Amazon. Handmade, so small variations are natural.</p>
+    <p class="uses"><strong>Use it for:</strong> {e(p['uses'])}</p>
+    <div class="pick-actions">{add_button(p['asin'])}
+      <a class="btn btn-amazon btn-sm" href="{html.escape(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {OWN_STORE} <span aria-hidden="true">&#8599;</span></a></div>
+    <p class="note">Sold by us on {OWN_STORE}; price and delivery are shown there. Small variations are natural in
+    traditional metalwork.{more}</p>
   </div>
-  {gallery}
+  {extra}
 </article>"""
 
 
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def pick_card(p, guide_titles, sizes):
+    e = html.escape
+    guide = (f'<p class="pick-guide">Related guide: <a href="{p.guide}.html">{e(guide_titles[p.guide])}</a></p>'
+             if p.guide else "")
+    photo = f'<div class="pick-img">{img(f"pick-{p.asin}", sizes, p.name + ", our own photo")}</div>' if p.photo else ""
+    return f"""<article class="pick" id="pick-{p.asin}">
+  {photo}
+  <span class="kicker">{e(p.category)}</span>
+  <h3>{e(p.name)}</h3>
+  <p>{e(p.why)}</p>
+  {guide}
+  <div class="pick-actions">
+    {add_button(p.asin)}
+    <a class="btn btn-amazon btn-sm" href="{e(p.link)}" target="_blank" rel="sponsored nofollow noopener">View on {STORE} <span aria-hidden="true">&#8599;</span></a>
+  </div>
+</article>"""
+
+
+def shop_pages(picks, guide_titles, sizes, videos):
+    """The Shop page (our own bowls, then the Amazon.com.au picks by category), the Shortlist page and a home teaser."""
+    groups = {}
+    for p in picks:
+        groups.setdefault(p.category, []).append(p)
+    if picks:
+        jump = "".join(f'<a href="#{slugify(c)}">{html.escape(c)}</a>' for c in groups) if len(groups) > 1 else ""
+        listing = (f'<nav class="jump" aria-label="Categories">{jump}</nav>' if jump else "") + "".join(
+            f'<section class="pick-group" id="{slugify(c)}" aria-labelledby="h-{slugify(c)}">'
+            f'<h3 class="group-title" id="h-{slugify(c)}">{html.escape(c)}</h3>'
+            f'<div class="picks">{"".join(pick_card(p, guide_titles, sizes) for p in ps)}</div></section>'
+            for c, ps in groups.items())
+    else:
+        listing = (f'<div class="empty"><p><strong>Our first {STORE} picks are on their way.</strong> In the meantime, '
+                   'our <a href="guides.html">guides</a> explain what to look for.</p></div>')
+    own = "".join(product_card(p, sizes, videos) for p in PRODUCTS)
+    # the Amazon.com.au picks section appears only once picks.csv has rows
+    picks_section = f"""
+<section class="wrap section" id="picks">
+  <div class="section-head"><h2>Our picks <span class="store-tag">on {STORE}</span></h2></div>
+  <p class="section-lede">Products we chose, each with a plain reason why. Check the current price and delivery on
+  {STORE}.</p>
+  {listing}
+</section>""" if picks else ""
+    also = f", and products we picked for Australian homes on {STORE}" if picks else ""
+    shop_body = f"""
+<section class="wrap section page-head"><p class="eyebrow">Shop</p><h1>Shop our bowls{" and picks" if picks else ""}</h1>
+<p class="hero-lede">Our own bowls, sold by us on {OWN_STORE}{also}. Save what you like to your shortlist, then buy
+it on Amazon.</p>
+<p class="aff-note">There is no checkout on this site: you buy on Amazon. {DISCLOSURE}</p></section>
+<section class="wrap section" id="our-bowls">
+  <div class="section-head"><h2>Our own bowls <span class="store-tag">on {OWN_STORE}</span></h2>
+  <a href="our-kansa.html">All photos and videos &rarr;</a></div>
+  <div class="products">{own}</div>
+</section>{picks_section}"""
+
+    data = {p["asin"]: {"name": p["name"], "category": "Our own bowls", "link": own_link(p), "store": OWN_STORE}
+            for p in PRODUCTS}
+    data.update({p.asin: {"name": p.name, "category": p.category, "link": p.link, "store": STORE} for p in picks})
+    shortlist_body = f"""
+<section class="wrap section page-head"><p class="eyebrow">Shortlist</p><h1>Your shortlist</h1>
+<p class="hero-lede">The products you saved. Open each one on Amazon to see today's price and delivery and to buy it
+there.</p>
+<p class="aff-note">We don't sell anything on this site and there is no checkout here: you buy on Amazon.
+{DISCLOSURE}</p></section>
+<section class="wrap section">
+  <div id="shortlist" class="shortlist" aria-live="polite">
+    <noscript><p>Your shortlist needs JavaScript. You can still open every product from our
+    <a href="shop.html">shop page</a>.</p></noscript>
+  </div>
+  <p class="note">Your shortlist is saved only in this browser. It isn't sent to us, to Amazon or to anyone else.</p>
+</section>
+<script type="application/json" id="picks-data">{json.dumps(data).replace("</", "<\\/")}</script>"""
+
+    teaser = ""
+    if picks:
+        teaser = f"""
+<section class="wrap section">
+  <div class="section-head"><h2>Our picks on {STORE}</h2><a href="shop.html#picks">All picks &rarr;</a></div>
+  <div class="picks">{''.join(pick_card(p, guide_titles, sizes) for p in picks[:3])}</div>
+</section>"""
+    return shop_body, shortlist_body, teaser
+
+
 def main():
+    guide_titles = {g["slug"]: g["title"] for g in GUIDES}
+    try:
+        picks = load_picks(PICKS_CSV, guide_titles)
+    except PickError as e:
+        raise SystemExit(f"picks not built: {e}")
+    if OUT.resolve() == (HERE / "docs").resolve() and any(p.sample for p in picks):
+        raise SystemExit("sample picks may only be built into a preview folder (set SITE_OUT), never into docs/")
     if OUT.exists():
         shutil.rmtree(OUT)
-    OUT.mkdir()
+    OUT.mkdir(parents=True)
     sizes = build_images()
     shutil.copy(HERE / "style.css", OUT / "style.css")
+    shutil.copy(HERE / "shortlist.js", OUT / "shortlist.js")
+    for p in picks:                                       # the owner's own photos of picks, when given
+        if p.photo:
+            sizes[f"pick-{p.asin}"] = save_webp(Image.open(p.photo).convert("RGB"), f"pick-{p.asin}", 640, 80)
+    videos = build_videos()
+    shop_body, shortlist_body, teaser = shop_pages(picks, guide_titles, sizes, videos)
+    picks_note = (f'<p>Our <a href="shop.html#picks">{STORE} picks</a> are products we chose ourselves. Amazon '
+                  f"doesn't choose or endorse them. We don't sell them: when you buy one, you buy it from {STORE} or a "
+                  "seller there, on Amazon's terms.</p>") if picks else ""
     (OUT / ".nojekyll").write_text("")
     pages = {}
 
@@ -261,7 +453,7 @@ def main():
       <p class="hero-lede">What Kansa is, how to care for it, how to spot the real thing and how to choose it as a
       gift, from the team behind Snsaarogya handmade Kansa bowls.</p>
       <p class="actions"><a class="btn" href="guides.html">Read the guides</a>
-      <a class="btn btn-ghost" href="our-kansa.html">See our Kansa bowls</a></p>
+      <a class="btn btn-ghost" href="shop.html">Shop our bowls</a></p>
     </div>
     <div class="hero-img">{img('hero', sizes, 'Snsaarogya Kansa bowl and Kansa pedestal bowl, real photos', eager=True)}</div>
   </div>
@@ -282,9 +474,9 @@ def main():
   </div>
 </section>
 <section class="wrap section">
-  <div class="section-head"><h2>Our Kansa</h2><a href="our-kansa.html">Details &rarr;</a></div>
-  <div class="products">{''.join(product_card(p, sizes) for p in PRODUCTS)}</div>
-</section>
+  <div class="section-head"><h2>Our bowls</h2><a href="our-kansa.html">Photos and videos &rarr;</a></div>
+  <div class="products">{''.join(product_card(p, sizes, videos) for p in PRODUCTS)}</div>
+</section>{teaser}
 <section class="wrap section promise">
   <h2>Our promise</h2>
   <div class="facts">
@@ -320,14 +512,21 @@ def main():
 <section class="wrap section"><div class="section-head"><h2>Keep reading</h2></div>
 <div class="cards">{''.join(guide_card(o, sizes) for o in others)}</div></section>""", "Guides", art)
 
-    pages["our-kansa"] = page("our-kansa", "Our Kansa Bowls", "Snsaarogya handmade Kansa bowls: a 12.5 cm wide "
-        "Kansa bowl and a 9 cm Kansa pedestal bowl, with measured sizes and weights.", f"""
-<section class="wrap section page-head"><p class="eyebrow">Our Kansa</p><h1>Handmade Kansa bowls, measured and weighed</h1>
-<p class="hero-lede">Two bell-metal bowls, each listed with its real size and weight. Small handmade variations are
-natural. For care tips, see our <a href="kansa-care.html">care guide</a>.</p>
-<p class="aff-note">{DISCLOSURE}</p></section>
-<section class="wrap section"><div class="products products-detail">{''.join(product_card(p, sizes, True) for p in PRODUCTS)}</div></section>""",
-        "Our Kansa")
+    pages["our-kansa"] = page("our-kansa", "Our Bowls: Photos and Videos", "Snsaarogya bowls with photos, videos "
+        "and measured sizes: a 12.5 cm Kansa bowl, a 9 cm Kansa pedestal bowl and an 11.5 cm Ashtadhatu bowl.", f"""
+<section class="wrap section page-head"><p class="eyebrow">Our bowls</p><h1>Our bowls, measured and weighed</h1>
+<p class="hero-lede">Two Kansa (bell metal) bowls and an Ashtadhatu pedestal bowl, each with a short video, every
+listing photo and its real size and weight. Tap a photo to see it full size. For care tips, see our
+<a href="kansa-care.html">care guide</a>.</p>
+<p class="aff-note">We sell these bowls ourselves on {OWN_STORE}. {DISCLOSURE}</p></section>
+<section class="wrap section"><div class="products products-detail">{''.join(product_card(p, sizes, videos, True) for p in PRODUCTS)}</div></section>""",
+        "Our Bowls")
+
+    pages["shop"] = page("shop", "Shop", f"Snsaarogya's own Kansa and Ashtadhatu bowls on {OWN_STORE}"
+        + (f", and products we picked on {STORE}" if picks else "") + ". Save them to your shortlist, then buy on Amazon.",
+        shop_body, "Shop")
+    pages["shortlist"] = page("shortlist", "Your Shortlist", "The products you saved from Snsaarogya. Open each one "
+        "on Amazon to buy it.", shortlist_body, "Shortlist", noindex=True)
 
     pages["about"] = page("about", "About Snsaarogya", "Snsaarogya is a small Indian brand of handmade Kansa "
         "bell-metal tableware. This site shares plain, honest guides for Kansa buyers and owners.", f"""
@@ -357,13 +556,16 @@ photos, and many people are unsure how to care for it. We started this site to a
 <p>Snsaarogya is a participant in the Amazon Associates Programme, an affiliate advertising programme that lets sites
 earn advertising fees by linking to Amazon. When you buy through a link marked as going to Amazon, we may earn a small
 commission at no extra cost to you.</p>
-<p>We also sell our own Snsaarogya Kansa bowls on Amazon. When you buy one of those, we earn from the sale as the
-seller.</p>
+{picks_note}
+<p>We also sell our own Snsaarogya bowls on {OWN_STORE}. When you buy one of those, we earn from the sale as the
+seller, and the "Buy on {OWN_STORE}" buttons for them are Amazon affiliate links too.</p>
 <p>We don't show prices on this site because they change; the current price and delivery date are always shown on
 Amazon.</p>
 <h2>Privacy</h2>
 <ul>
 <li>This site has no cookies, no analytics, no ads trackers and no forms. We don't collect personal information.</li>
+<li>Your shortlist is saved in your own browser's local storage. It never leaves your device, and the Clear shortlist
+button removes it.</li>
 <li>The site is hosted on GitHub Pages. GitHub may log visitors' IP addresses for security, as described in GitHub's
 privacy statement.</li>
 <li>When you follow a link to Amazon, Amazon's own privacy notice and cookies apply on its site.</li>
@@ -379,7 +581,7 @@ privacy statement.</li>
 
     for slug, text in pages.items():
         (OUT / f"{slug}.html").write_text(text, encoding="utf-8")
-    urls = [BASE_URL] + [BASE_URL + f"{s}.html" for s in pages if s not in {"index", "404"}]
+    urls = [BASE_URL] + [BASE_URL + f"{s}.html" for s in pages if s not in {"index", "404", "shortlist"}]
     (OUT / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"  <url><loc>{u}</loc><lastmod>{UPDATED}</lastmod></url>\n" for u in urls) + "</urlset>\n", encoding="utf-8")
@@ -392,7 +594,8 @@ privacy statement.</li>
     findings = claims.scan(texts)
     assert not findings, findings
     total = sum(words(g["body"]) for g in GUIDES)
-    print(f"built {len(pages)} pages, {len(list((OUT / 'img').iterdir()))} images, {total} words of guides; claims scan clean")
+    print(f"built {len(pages)} pages, {len(list((OUT / 'img').iterdir()))} images, {total} words of guides, "
+          f"{len(picks)} {STORE_HOST} picks; claims scan clean -> {OUT}")
 
 
 if __name__ == "__main__":

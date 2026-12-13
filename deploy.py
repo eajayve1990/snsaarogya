@@ -52,6 +52,8 @@ def main():
     if "QA_EAGER" in (HERE / "docs" / "index.html").read_text(encoding="utf-8") or \
             'decoding="sync"' in (HERE / "docs" / "index.html").read_text(encoding="utf-8"):
         raise SystemExit("docs/ is a QA build; rebuild without QA_EAGER first")
+    if "SAMPLE" in (HERE / "docs" / "shortlist.html").read_text(encoding="utf-8"):
+        raise SystemExit("docs/ contains sample picks; rebuild from the real picks.csv first")
 
     if api("GET", f"/repos/{OWNER}/{REPO}")[0] != 200:
         status, _ = api("POST", "/user/repos", {"name": REPO, "private": False, "has_wiki": False,
@@ -62,7 +64,7 @@ def main():
     if not (HERE / ".git").exists():
         git("init", "-b", BRANCH)
         git("remote", "add", "origin", f"https://github.com/{OWNER}/{REPO}.git")
-    (HERE / ".gitignore").write_text("__pycache__/\n*.pyc\n")
+    (HERE / ".gitignore").write_text("__pycache__/\n*.pyc\n.pytest_cache/\ntests/.tmp/\n")
     uid = api("GET", "/user")[1]["id"]
     git("config", "user.email", f"{uid}+{OWNER}@users.noreply.github.com")
     git("config", "user.name", OWNER)
