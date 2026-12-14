@@ -7,6 +7,7 @@ account's no-reply email, because GitHub blocks pushes that expose a private ema
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -19,6 +20,9 @@ HERE = Path(__file__).parent
 SITE = f"https://{OWNER}.github.io/{REPO}/"
 DOMAIN = "https://snsaarogya.com/"
 ENV = {**os.environ, "GCM_INTERACTIVE": "never", "GIT_TERMINAL_PROMPT": "0"}
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+# Cloudflare refuses Python's default user agent (HTTP 403) and adds its Web Analytics script to pages it serves
+CF_BEACON = re.compile(r'<script[^>]*static\.cloudflareinsights\.com/beacon[^>]*></script>\n?')
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 
@@ -98,8 +102,9 @@ def main():
         for site in sites:
             for name, built in pages.items():
                 try:
-                    with urllib.request.urlopen(site + name + f"?v={int(time.time())}", timeout=30) as r:
-                        if r.status != 200 or r.read().decode("utf-8") != built:     # exactly this build
+                    url = site + address(site, name) + f"?v={int(time.time())}"
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
+                        if r.status != 200 or not same_page(built, r.read().decode("utf-8")):  # exactly this build
                             bad.append(site + name)
                 except urllib.error.URLError:
                     bad.append(site + name)
@@ -109,6 +114,18 @@ def main():
     if bad:
         raise SystemExit(f"not live yet: {bad[:5]}")
     print(f"verified {len(pages)} pages live at {' and '.join(sites)}")
+
+
+def address(site, name):
+    """Cloudflare serves pages without .html (it redirects about.html to about, in/index.html to in/)."""
+    if site == SITE:
+        return name
+    return name[:-len("index.html")] if name.endswith("index.html") else name.removesuffix(".html")
+
+
+def same_page(built, live):
+    """The live page is exactly the built one, apart from the analytics script Cloudflare adds."""
+    return CF_BEACON.sub("", live) == built
 
 
 def serves(site):
