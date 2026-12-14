@@ -1,9 +1,10 @@
 HOW TO UPDATE YOUR PRODUCTS ON THE WEBSITE (snsaarogya.com)
 
 products.csv has two columns only, for every country:
-  name            a short product name in your own words, e.g. "Air fryer, 5 litre" (not Amazon's long title)
-  affiliate_link  your link from the SiteStripe bar at the top of the Amazon product page: the "Short link"
-                  (amzn.to/...) or the "Full link".
+  name            the product's name: Amazon's own title is fine (up to 200 characters). Cards show the first
+                  three lines; the product's own page shows it whole.
+  affiliate_link  your link from the SiteStripe bar at the top of the Amazon product page, exactly as SiteStripe
+                  gives it: the "Short link" (link.amazon/... or amzn.to/...) or the "Full link".
                     Amazon.in product      -> sign in to Amazon.in Associates first: the link carries snsaarogya-21
                     Amazon.com.au product  -> sign in to Amazon.com.au Associates first: the link carries snsaarogya-22
 
@@ -19,6 +20,18 @@ The order of the rows is the order on the site, so put your best products first 
      "Website NOT updated": the message names the row and the problem. Nothing changed online. Fix it and save again.
    UPDATE-STATUS.txt in this folder always shows the last result.
 
+FAST WAY TO ADD MANY PRODUCTS: "Collect Amazon picks.bat"
+1. Double-click "Collect Amazon picks.bat" in this folder. A window opens; leave it open.
+2. In your browser, open Amazon.in or Amazon.com.au Best Sellers and choose a high-commission category (the window
+   lists them). Open a product and copy its address (Ctrl+L, then Ctrl+C), or copy its SiteStripe link (kept
+   exactly as copied). The product appears in the window. Repeat for every product you want.
+3. Press Enter in the window, check the list, and type y. The products are added to the end of products.csv and the
+   website updates itself as usual. The name comes from the product's address (a short form of
+   Amazon's title); paste Amazon's full title over it in Excel if you prefer, and change the order there too.
+   The window asks you for a name when the link has none, or when the name would be refused (prices, "best seller",
+   health words such as "cures", or words like "green" that the claims check stops). The tool only reads what you
+   copy; it never opens Amazon by itself.
+
 WHAT THE SITE GUARANTEES
   - Every "Buy on Amazon" button is exactly the link in your file: nothing added or changed.
   - The site contains no other Amazon links, and the India pages contain no Australian links (and the other way
@@ -28,8 +41,6 @@ WHAT THE SITE GUARANTEES
   - For your own bowls, the name must fit the product the link opens. A swapped name and link is refused.
 
 LINKS THAT ARE REFUSED, AND WHY
-  link.amazon/... and amzlinks.in/...  On phones these push visitors into the Amazon app, which can open the wrong
-                                       country's store. Use SiteStripe's Short link or Full link instead.
   An Amazon.com.au link carrying snsaarogya-21 (or Amazon.in with -22): you were signed in to the other country's
   Associates account when you copied it. Copy it again from the right one.
   Links without your tag, with someone else's tag, to another country's Amazon (amazon.com, .co.uk ...), or to a

@@ -215,3 +215,6 @@ button.btn-sm { font-size: .92rem; }
 .product.no-img .product-body { display: flex; flex-direction: column; flex: 1; }
 .product.no-img .pick-actions { margin-top: auto; padding-top: 10px; }
 .products-detail .product.no-img { display: block; max-width: 720px; }
+
+/* long Amazon titles: three lines on cards; the product page shows the whole title */
+.product h3 a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }

@@ -1,15 +1,15 @@
 """products.csv: the owner's products on Amazon.in and Amazon.com.au. The owner fills two columns only: name, affiliate_link.
 
 Everything else is worked out here, and the button is tied to exactly what the owner typed:
-- Each link is checked. A short link (amzn.to, amzn.asia) is opened one redirect deep (the answer is kept in
+- Each link is checked. A short link (amzn.to, amzn.asia, and link.amazon / amzlinks.in, which SiteStripe's
+  "Short link" now gives on Amazon.in) is followed through its redirects, reading only the redirect answers (kept in
   link-check.json, so each link is checked once); a full link is read directly. It must end on a product page of
   Amazon.in or Amazon.com.au carrying the owner's tag for THAT store (snsaarogya-21 / snsaarogya-22), otherwise the
   row is refused.
 - The store decides the country: an Amazon.in product goes on the India pages (/in/), an Amazon.com.au product on the
   Australia pages (/au/). A shopper can only buy from their own country's Amazon store.
-- link.amazon / amzlinks.in / a.co links are refused. On phones they hand the visitor to the Amazon app (on Android
-  through an intent:// URL), which can land in the wrong store. SiteStripe's "Short link" or "Full link" go straight
-  to the product page.
+- Names may be Amazon's own title, up to NAME_LIMIT characters (Amazon's usual title limit); cards show the first
+  lines and the product page shows it whole.
 - The product code (ASIN) comes from where the link ends. Descriptions, sizes, photos and video come from
   content.DETAILS[asin], which Claude maintains. A new product shows its name and Buy button until details are added.
 - The name must fit the product the link opens (content.DETAILS name words), so a swapped name and link is refused.
@@ -42,7 +42,9 @@ STORES = [Store("in", "www.amazon.in", "snsaarogya-21", "Amazon.in", "India", "e
           Store("au", "www.amazon.com.au", "snsaarogya-22", "Amazon.com.au", "Australia", "en-AU")]
 BY_HOST = {s.host: s for s in STORES}
 SHORT_HOSTS = {"amzn.to", "amzn.asia"}
-APP_HOSTS = {"link.amazon", "amzlinks.in", "a.co"}  # app-share links: they divert phones to the Amazon app
+APP_HOSTS = {"link.amazon", "amzlinks.in", "a.co"}  # Amazon's newer short links (SiteStripe on .in, app share)
+REDIRECT_HOSTS = SHORT_HOSTS | APP_HOSTS
+NAME_LIMIT = 200
 COLUMNS = ["name", "affiliate_link"]
 # prices, ratings and deal language: only Amazon's own data feed (Creators API) may supply these
 FORBIDDEN = re.compile(
@@ -113,23 +115,29 @@ class LinkCache:
         return self.data[link]
 
 
+def final_target(link, cache, hops=4):
+    """Follow Amazon's short links (amzn.to; link.amazon -> amzlinks.in -> ...) to the address they finally open."""
+    for _ in range(hops):
+        if urlsplit(link).netloc.lower() not in REDIRECT_HOSTS:
+            break
+        link = cache.target(link)
+    return link
+
+
 def check_link(link, cache):
     """Return (ASIN, store) for the product the link opens. Refuse anything that isn't the owner's affiliate link."""
     u = urlsplit(link)
     host = u.netloc.lower()
     if u.scheme != "https" or not host:
         raise ProductError(f"affiliate_link {link!r} should start with https://")
-    if host in APP_HOSTS:
-        raise ProductError(f"{host} links send phone visitors into the Amazon app, which can open the wrong store. "
-                           "In SiteStripe, copy the 'Short link' (amzn.to/...) or 'Full link' instead")
-    if host in SHORT_HOSTS:
+    if host in REDIRECT_HOSTS:
         if len(u.path) < 2:
             raise ProductError(f"affiliate_link {link!r} is missing the part after {host}/")
-        target = cache.target(link)
+        target = final_target(link, cache)
     elif host in BY_HOST:
         target = link
     else:
-        raise ProductError("affiliate_link must be your SiteStripe link (amzn.to/... or the full www.amazon.in or "
+        raise ProductError("affiliate_link must be your SiteStripe link (amzn.to/..., link.amazon/... or the full www.amazon.in or "
                            f"www.amazon.com.au link), not {host}")
     t = urlsplit(target)
     store = BY_HOST.get(t.netloc.lower())
@@ -208,7 +216,7 @@ def load(path, details=None, cache_path=None, resolve=resolve_online):
         if not (row.get("name") or row.get("affiliate_link")):
             continue                                # blank line
         try:
-            name = text("name", row.get("name", ""), 90)
+            name = text("name", row.get("name", ""), NAME_LIMIT)
             link = row.get("affiliate_link", "")
             if not link:
                 raise ProductError("affiliate_link is empty")

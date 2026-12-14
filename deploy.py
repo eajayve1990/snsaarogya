@@ -1,5 +1,5 @@
 """Publish docs/: push it to GitHub, which serves it at https://eajayve1990.github.io/snsaarogya/ and from which
-Cloudflare Pages serves https://snsaarogya.com/ (Cloudflare redeploys by itself on every push to main).
+Cloudflare serves https://snsaarogya.com/ (Workers Builds redeploys by itself on every push to main; see wrangler.jsonc).
 
 Run after build.py: F:\\Development\\Projects\\Amazon-FBA\\.venv\\Scripts\\python deploy.py
 Uses the GitHub token already stored in Git Credential Manager (read in memory, never printed) and commits with the

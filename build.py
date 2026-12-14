@@ -22,8 +22,8 @@ from products import STORES, ProductError, load as load_products
 
 # ---- settings -------------------------------------------------------------------------------------------------
 SITE_NAME = "Snsaarogya"
-BASE_URL = "https://snsaarogya.com/"     # the owner's domain (Cloudflare Registrar), served by Cloudflare Pages
-HOST = "Cloudflare Pages"
+BASE_URL = "https://snsaarogya.com/"     # the owner's domain (Cloudflare Registrar), served by Cloudflare (wrangler.jsonc)
+HOST = "Cloudflare"
 HOST_NOTE = ("Cloudflare may log visitors' IP addresses to run and protect the site, as described in Cloudflare's "
              "privacy policy.")
 QA_EAGER = bool(os.environ.get("QA_EAGER"))   # screenshots only: headless capture does not scroll lazy images in
@@ -161,10 +161,11 @@ def nav_items():
 
 
 def url(path):
-    """Public address of a page: 'index' -> the site, 'in/index' -> .../in/, 'in/x' -> .../in/x.html."""
+    """Public address of a page: 'index' -> the site, 'in/index' -> .../in/, 'in/x' -> .../in/x. Cloudflare serves
+    in/x.html at in/x (and redirects in/x.html there), so canonical tags and the sitemap use the address without .html."""
     if path == "index":
         return BASE_URL
-    return BASE_URL + (path[:-5] if path.endswith("/index") else path + ".html")
+    return BASE_URL + (path[:-5] if path.endswith("/index") else path)
 
 
 def hreflang_links():
@@ -355,7 +356,7 @@ def product_card(p, sizes, videos=(), detail=False, root=""):
     return f"""<article class="product{'' if photo else ' no-img'}" id="{pid}">
   {image}
   <div class="product-body">
-    {f'<h1>{e(p.name)}</h1>' if detail else f'<h3><a href="{href}">{e(p.name)}</a></h3>'}{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
+    {f'<h1>{e(p.name)}</h1>' if detail else f'<h3><a href="{href}" title="{e(p.name)}">{e(p.name)}</a></h3>'}{f'<p class="tagline">{e(p.tagline)}</p>' if p.tagline else ''}
     {f'<dl class="specs">{specs}</dl>' if specs else ''}
     {f'<p class="uses"><strong>Use it for:</strong> {e(p.uses)}</p>' if p.uses else ''}
     <div class="pick-actions"><a class="btn btn-amazon btn-sm" href="{e(own_link(p))}" target="_blank" rel="{own_rel(p)}">Buy on {store} <span aria-hidden="true">&#8599;</span></a>
@@ -621,7 +622,10 @@ button removes it.</li>
           + ", ".join(f"{len(store_products(s))} {s.name} products" for s in used) + f"; claims scan clean -> {OUT}")
 
 
-AMAZON_URL = re.compile(r"https?://[^\s\"'<>]*(?:amazon|amzn|amzlinks)[^\s\"'<>]*", re.I)
+# a link whose HOST is Amazon's (www.amazon.in, m.media-amazon.com, amzn.to, link.amazon, a.co ...); our own page
+# addresses may contain the word in the path (snsaarogya.com/in/amazon-brand-presto-...), which is not an Amazon link
+AMAZON_URL = re.compile(r"https?://(?:[\w-]+\.)*(?:[\w-]*(?:amazon|amzn|amzlinks)[\w-]*\.[a-z]{2,}(?:\.[a-z]{2})?"
+                        r"|a\.co|link\.amazon)(?![\w.-])[^\s\"'<>]*", re.I)
 
 
 def coupling_audit(links):

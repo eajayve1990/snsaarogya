@@ -23,6 +23,11 @@ TARGETS = {   # where each short link points (what Amazon's redirect says)
     "https://amzn.to/us": "https://www.amazon.com/dp/B0AUAUAU01?tag=snsaarogya-20",
     "https://amzn.to/search": "https://www.amazon.in/s?k=kansa&tag=snsaarogya-21",
     "https://amzn.to/newthing": "https://www.amazon.in/dp/B0NEWNEW01?tag=snsaarogya-21",
+    # SiteStripe's Short link on Amazon.in (Dec 2026): link.amazon -> amzlinks.in -> the product page
+    "https://link.amazon/B058DAtoV": "https://amzlinks.in/B058DAtoV",
+    "https://amzlinks.in/B058DAtoV": "https://www.amazon.in/Pigeon-Electric-Stainless-Shut-off-Feature/dp/B07WMS7TWB"
+                                     "?pd_rd_w=07HtZ&th=1&linkCode=sl2&tag=snsaarogya-21&linkId=8fd3&ref_=as_li_ss_tl",
+    "https://link.amazon/elsewhere": "https://www.amazon.com/dp/B0AUAUAU01?tag=snsaarogya-20",
 }
 calls = []
 
@@ -89,8 +94,9 @@ def test_extra_columns_are_ignored_and_excel_encoding_is_read(tmp_path):
 
 
 @pytest.mark.parametrize("name, link, message", [
-    ("Kansa Bowl", "https://link.amazon/B01sWTxUZ", "send phone visitors into the Amazon app"),
-    ("Kansa Bowl", "https://amzlinks.in/B01sWTxUZ", "send phone visitors into the Amazon app"),
+    ("Air fryer", "https://link.amazon/elsewhere", "not Amazon.in or Amazon.com.au"),
+    ("Kansa Bowl", "https://link.amazon/", "missing the part after link.amazon/"),
+    ("Kansa Bowl " + "x" * 200, KANSA_FULL, "keep it under 200"),
     ("Kansa Pedestal Bowl", "https://amzn.to/othertag", "carries tag someoneelse-21"),
     ("Kansa Pedestal Bowl", "https://amzn.to/notag", "carries no tag"),
     ("Air fryer", "https://amzn.to/au-in-tag", "snsaarogya-21 is your Amazon.in tag"),
@@ -127,3 +133,10 @@ def test_header_must_have_the_two_columns(tmp_path):
     f.write_text("product,link\nA,https://amzn.to/x\n", encoding="utf-8")
     with pytest.raises(ProductError, match="headings name,affiliate_link"):
         load(f, DETAILS, None, fake_resolve)
+
+
+def test_sitestripe_share_link_and_amazon_title_are_kept_exactly(tmp_path):
+    title = ("Pigeon Amaze Plus Electric Kettle 1.5 L, 1300 Watt, Stainless Steel Body with Auto Shut-off Feature "
+             "Used for Boiling Water - (Silver)")
+    (p,) = go(tmp_path, (title, "https://link.amazon/B058DAtoV"))
+    assert (p.name, p.affiliate_link, p.asin, p.store.code) == (title, "https://link.amazon/B058DAtoV", "B07WMS7TWB", "in")

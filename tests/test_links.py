@@ -116,4 +116,16 @@ def test_full_build_with_two_countries(two_countries, tmp_path, monkeypatch):
     shortlist = (out / "shortlist.html").read_text(encoding="utf-8")
     assert '"au:B0AUAUAU01"' in shortlist and '"in:B0HVCF3W8T"' in shortlist
     sitemap = (out / "sitemap.xml").read_text(encoding="utf-8")
-    assert f"{b.BASE_URL}au/</loc>" in sitemap and f"{b.BASE_URL}kansa-bowl.html" not in sitemap
+    assert f"{b.BASE_URL}au/</loc>" in sitemap and f"{b.BASE_URL}au/air-fryer-5-litre</loc>" in sitemap
+    assert ".html" not in sitemap and f"{b.BASE_URL}kansa-bowl<" not in sitemap      # Cloudflare's addresses, no stubs
+    assert f'<link rel="canonical" href="{b.BASE_URL}in/kansa-bowl">' in stub
+
+
+def test_audit_reads_the_host_not_the_word_amazon(build):
+    found = build.AMAZON_URL.findall(
+        '<link rel="canonical" href="https://snsaarogya.com/in/amazon-brand-presto-garbage-bags">'
+        '<a href="https://www.amazon.com.au/dp/B0AUAUAU01?tag=x">a</a> <img src="https://m.media-amazon.com/images/I/x.jpg">'
+        ' https://link.amazon/B058DAtoV https://amzn.to/4g1 https://a.co/d/xyz https://amazon.in/dp/B0HVCF3W8T')
+    assert found == ["https://www.amazon.com.au/dp/B0AUAUAU01?tag=x", "https://m.media-amazon.com/images/I/x.jpg",
+                     "https://link.amazon/B058DAtoV", "https://amzn.to/4g1", "https://a.co/d/xyz",
+                     "https://amazon.in/dp/B0HVCF3W8T"]
